@@ -124,7 +124,7 @@ function LoginScreen({onLogin,notify}:{onLogin:(name:string)=>void,notify:(m:str
     if(next.every(x=>x)){setFused(true);setTimeout(()=>onLogin('Amit'),900)}};
   return <div className="max-w-sm mx-auto pt-10 rise">
     <div className="text-center">
-      <img src="/logo.webp" className="w-20 h-20 rounded-[24px] mx-auto glow" alt="AMITKODE"/>
+      <img src="/logo.jpg" className="w-20 h-20 rounded-[24px] mx-auto glow" alt="AMITKODE"/>
       <h2 className="font-black text-2xl mt-4">Welcome back</h2>
       <p className="text-white/50 text-sm">Face ID ke OTP thi login karo</p>
     </div>
@@ -214,7 +214,7 @@ export default function Page(){
     {/* Header */}
     <header className="sticky top-0 z-40 -mx-4 px-4 pt-4 pb-3" style={{background:'linear-gradient(#050505 75%,transparent)'}}>
       <div className="flex items-center gap-3">
-        <img src="/logo.webp" className="w-11 h-11 rounded-2xl glow" alt="AMITKODE"/>
+        <img src="/logo.jpg" className="w-11 h-11 rounded-2xl glow" alt="AMITKODE"/>
         <div className="flex-1 min-w-0">
           <h1 className="font-black text-[17px] leading-tight tracking-tight">COMMUNITY <span className="text-[#2EE59D]">APP STORE</span></h1>
           <p className="text-white/45 text-[11px] font-semibold">by AMITKODE · phone thi j badhu</p>
