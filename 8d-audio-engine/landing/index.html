@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8D Audio Engine — Android App</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#050505;color:#fff;font-family:Inter,system-ui,sans-serif;line-height:1.6}
+  .wrap{max-width:760px;margin:0 auto;padding:48px 20px 64px}
+  .badge{display:inline-block;border:1px solid #2EE59D;color:#2EE59D;border-radius:999px;padding:4px 14px;font-size:13px;margin-bottom:20px}
+  h1{font-size:42px;line-height:1.15;margin-bottom:14px}
+  h1 span{color:#2EE59D}
+  .sub{color:#9AA0A6;font-size:17px;margin-bottom:32px}
+  .card{background:#121212;border:1px solid #232323;border-radius:20px;padding:24px;margin-bottom:16px}
+  .card h2{font-size:20px;margin-bottom:8px}
+  .card p{color:#c9ced4;font-size:15px}
+  .btn{display:block;text-align:center;background:#2EE59D;color:#000;font-weight:700;font-size:18px;
+       border-radius:999px;padding:16px;margin:14px 0 8px;text-decoration:none}
+  .btn.secondary{background:#121212;color:#fff;border:1px solid #2a2a2a;font-size:15px;padding:12px}
+  .note{color:#9AA0A6;font-size:13px}
+  ul{color:#c9ced4;font-size:15px;padding-left:20px}
+  footer{color:#9AA0A6;font-size:13px;text-align:center;margin-top:40px}
+  footer a{color:#2EE59D;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge">Native Android App • Android 10+</span>
+  <h1>8D Audio <span>Engine</span></h1>
+  <p class="sub">Tamara music ne 8D effect aapo — avaaj tamari aaju-baaju fare chhe.
+  Bluetooth headphones ma sauthi saru lagshe.</p>
+
+  <a class="btn" href="#" onclick="return dl('release')">Release APK Download karo (705 KB)</a>
+  <a class="btn secondary" href="#" onclick="return dl('debug')">Debug APK</a>
+  <p class="note">Install karta "unknown apps" ni permission aapvi padshe. Aa website fakt download page chhe — app pote Android APK chhe.</p>
+
+  <div class="card" style="margin-top:32px">
+    <h2>Be Modes</h2>
+    <ul>
+      <li><b>360° Spatial Audio</b> — avaaj tamari farte gol fare chhe (binaural-style DSP: pan + ear delay)</li>
+      <li><b>Left-to-Right</b> — avaaj daaba-jamna kaan vachche smooth fare chhe</li>
+      <li>Intensity ane Speed sliders, foreground service, notification mathi bandh thay</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Be Audio Sources</h2>
+    <ul>
+      <li><b>Biji app nu music</b> — Android playback capture thi bija app nu audio laai ne effect laage chhe</li>
+      <li><b>Tamari file</b> — potani MP3/file pasand karo, effect sathe vaage (chokkas chale chhe)</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Sachchai — Compatibility Note</h2>
+    <p>YouTube Music jevi ketlik apps playback capture <b>block kari shake chhe</b>
+    (Android no niyam chhe). Evu thay to app status ma lakhshe ke audio nathi maltu —
+    tyare "Tamari file" mode vapro, e hammesha chalshe. App microphone vaparti nathi,
+    ane koi security bypass nathi.</p>
+  </div>
+
+  <footer>
+    Support: <a href="https://youtube.com/@oneshot_ytss">YouTube</a> •
+    <a href="https://www.instagram.com/amit.shingad">Instagram</a> •
+    <a href="https://t.me/ai_to_make_master">Telegram</a>
+  </footer>
+</div>
+<script>
+async function dl(kind){
+  const btn=event.target; const old=btn.textContent; btn.textContent="Download taiyaar thay chhe...";
+  try{
+    let b64="";
+    for(let i=0;;i++){
+      const r=await fetch(kind+".apk.b64."+i);
+      if(!r.ok) break;
+      b64+=(await r.text()).trim();
+    }
+    const bin=atob(b64); const bytes=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+    const blob=new Blob([bytes],{type:"application/vnd.android.package-archive"});
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+    a.download="8D-Audio-Engine-"+kind+".apk"; a.click();
+  }catch(e){ alert("Download error: "+e); }
+  btn.textContent=old; return false;
+}
+</script></body>
+</html>
