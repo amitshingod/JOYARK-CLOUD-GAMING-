@@ -85,3 +85,14 @@ here and keeps the build reliable. Documented honestly rather than claimed.
 YouTube: https://youtube.com/@oneshot_ytss
 Instagram: https://www.instagram.com/amit.shingad
 Telegram: https://t.me/ai_to_make_master
+
+## v1.1 — Echo/repeat loop fix (2026-12-24)
+Bug found by Amit on-device: one line of audio repeated 20-25 times, even after pausing the source.
+Root cause: feedback loop — the app's own processed AudioTrack output (USAGE_MEDIA) was being
+re-captured by AudioPlaybackCapture (which matched USAGE_MEDIA) and looped through the DSP again.
+Fix (belt-and-suspenders):
+1. Capture config now calls `excludeUid(Process.myUid())` — own app output is never captured.
+2. Output AudioTrack attributes set `setAllowedCapturePolicy(ALLOW_CAPTURE_BY_NONE)` — own output
+   cannot be captured by anyone, including ourselves.
+3. Safety: when input is silent for >0.5s (source paused), output buffer is flushed so repeats die immediately.
+Local file mode never had this bug (no capture involved).

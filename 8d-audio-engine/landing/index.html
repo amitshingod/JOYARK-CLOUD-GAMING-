@@ -31,8 +31,8 @@
   <p class="sub">Tamara music ne 8D effect aapo — avaaj tamari aaju-baaju fare chhe.
   Bluetooth headphones ma sauthi saru lagshe.</p>
 
-  <a class="btn" href="#" onclick="return dl('release')">Release APK Download karo (705 KB)</a>
-  <a class="btn secondary" href="#" onclick="return dl('debug')">Debug APK</a>
+  <a class="btn" href="8D-Audio-Engine-release.apk" download>Release APK v1.1 Download karo — echo fix (705 KB)</a>
+  <a class="btn secondary" href="8D-Audio-Engine-debug.apk" download>Debug APK</a>
   <p class="note">Install karta "unknown apps" ni permission aapvi padshe. Aa website fakt download page chhe — app pote Android APK chhe.</p>
 
   <div class="card" style="margin-top:32px">
@@ -66,23 +66,23 @@
     <a href="https://t.me/ai_to_make_master">Telegram</a>
   </footer>
 </div>
+
 <script>
-async function dl(kind){
-  const btn=event.target; const old=btn.textContent; btn.textContent="Download taiyaar thay chhe...";
+const MANIFEST={"8D-Audio-Engine-release.apk": {"parts": ["parts/8D-Audio-Engine-release.apk.part0", "parts/8D-Audio-Engine-release.apk.part1", "parts/8D-Audio-Engine-release.apk.part2", "parts/8D-Audio-Engine-release.apk.part3", "parts/8D-Audio-Engine-release.apk.part4", "parts/8D-Audio-Engine-release.apk.part5", "parts/8D-Audio-Engine-release.apk.part6", "parts/8D-Audio-Engine-release.apk.part7", "parts/8D-Audio-Engine-release.apk.part8", "parts/8D-Audio-Engine-release.apk.part9"], "sha1": "64ba12faee2f85f4fb1af159f87bb89a2ccdee5d", "size": 721397}, "8D-Audio-Engine-debug.apk": {"parts": ["parts/8D-Audio-Engine-debug.apk.part0", "parts/8D-Audio-Engine-debug.apk.part1", "parts/8D-Audio-Engine-debug.apk.part2", "parts/8D-Audio-Engine-debug.apk.part3", "parts/8D-Audio-Engine-debug.apk.part4", "parts/8D-Audio-Engine-debug.apk.part5", "parts/8D-Audio-Engine-debug.apk.part6", "parts/8D-Audio-Engine-debug.apk.part7", "parts/8D-Audio-Engine-debug.apk.part8", "parts/8D-Audio-Engine-debug.apk.part9"], "sha1": "054eb7e7204d9e231764bc6f937e8f34d7852054", "size": 721397}};
+async function downloadApk(name,btn){
+  const orig=btn.textContent; btn.textContent='Download thay chhe...';
   try{
-    let b64="";
-    for(let i=0;;i++){
-      const r=await fetch(kind+".apk.b64."+i);
-      if(!r.ok) break;
-      b64+=(await r.text()).trim();
-    }
-    const bin=atob(b64); const bytes=new Uint8Array(bin.length);
-    for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
-    const blob=new Blob([bytes],{type:"application/vnd.android.package-archive"});
-    const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
-    a.download="8D-Audio-Engine-"+kind+".apk"; a.click();
-  }catch(e){ alert("Download error: "+e); }
-  btn.textContent=old; return false;
+    const parts=MANIFEST[name].parts; const bufs=[];
+    for(const p of parts){ const r=await fetch(p); if(!r.ok) throw new Error(p); bufs.push(await r.arrayBuffer()); }
+    const blob=new Blob(bufs,{type:'application/vnd.android.package-archive'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    btn.textContent=orig;
+  }catch(e){ btn.textContent='Error — fari try karo'; }
 }
-</script></body>
+document.querySelectorAll('a[href$=".apk"]').forEach(a=>{
+  a.addEventListener('click',e=>{ e.preventDefault(); downloadApk(a.getAttribute('href'),a); });
+});
+</script>
+</body>
 </html>

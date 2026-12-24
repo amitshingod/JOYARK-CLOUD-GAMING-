@@ -25,6 +25,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.Process
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -217,6 +218,10 @@ class AudioEngineService : Service() {
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    // CRITICAL anti-feedback: our processed output must never be
+                    // captured by AudioPlaybackCapture (including by ourselves),
+                    // otherwise it loops through the DSP and repeats endlessly.
+                    .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
                     .build()
             )
             .setAudioFormat(
@@ -243,7 +248,11 @@ class AudioEngineService : Service() {
                 val config = AudioPlaybackCaptureConfiguration.Builder(proj)
                     .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                     .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    // CRITICAL anti-feedback: never capture our own app's output.
+                    // Without this, the processed AudioTrack output (USAGE_MEDIA)
+                    // is re-captured and looped through the DSP, repeating one
+                    // line 20-25 times even after the source is paused.
+                    .excludeUid(Process.myUid())
                     .build()
                 val minBuf = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_FLOAT
@@ -266,6 +275,7 @@ class AudioEngineService : Service() {
                 val buf = FloatArray(1024 * 2)
                 var silentFrames = 0L
                 var warnedSilence = false
+                var flushedOnSilence = false
                 while (running) {
                     val read = record.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
                     if (read <= 0) { if (running) Thread.sleep(10); continue }
@@ -274,11 +284,17 @@ class AudioEngineService : Service() {
                     for (i in 0 until read) { val a = kotlin.math.abs(buf[i]); if (a > peak) peak = a }
                     if (peak < 0.0005f) {
                         silentFrames += frames
+                        // Safety: source paused/silent -> flush queued output so
+                        // any repeats die immediately instead of trailing on.
+                        if (!flushedOnSilence && silentFrames > SAMPLE_RATE / 2L) {
+                            flushedOnSilence = true
+                            try { track.pause(); track.flush(); track.play() } catch (_: Exception) {}
+                        }
                         if (!warnedSilence && silentFrames > SAMPLE_RATE * 6L) {
                             warnedSilence = true
                             setStatus("Audio nathi maltu — app capture block karti hoy shake (YouTube Music jevi apps opt-out kari shake). Local file mode try karo.")
                         }
-                    } else { silentFrames = 0; if (warnedSilence) { warnedSilence = false; setStatus("Capture chalu — 8D effect laage chhe") } }
+                    } else { silentFrames = 0; flushedOnSilence = false; if (warnedSilence) { warnedSilence = false; setStatus("Capture chalu — 8D effect laage chhe") } }
                     dsp.process(buf, 0, frames)
                     track.write(buf, 0, read, AudioTrack.WRITE_BLOCKING)
                 }

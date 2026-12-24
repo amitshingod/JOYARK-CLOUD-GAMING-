@@ -40,3 +40,12 @@ APK size: ~705 KB each (debug and release).
 - 360° mode is a binaural-style simulation (ILD + ITD + rear attenuation),
   not HRTF convolution. Best on headphones.
 - Capture sample rate fixed at 48 kHz stereo float PCM.
+
+## v1.1 echo-loop fix (2026-12-24)
+- On-device bug reported by Amit: audio line repeated 20-25x, continued after pausing source.
+- Root cause: self-capture feedback (own USAGE_MEDIA AudioTrack output re-captured by
+  AudioPlaybackCapture matching USAGE_MEDIA, looped through DSP).
+- Fix: excludeUid(Process.myUid()) on capture config + ALLOW_CAPTURE_BY_NONE on output
+  AudioTrack attributes + silence-triggered output flush. Removed USAGE_UNKNOWN matching.
+- Verified: APKs rebuilt (versionCode 2 / 1.1), apksigner verify PASS (v3), dex contains
+  excludeUid + setAllowedCapturePolicy. Final proof requires Amit's on-device retest.
