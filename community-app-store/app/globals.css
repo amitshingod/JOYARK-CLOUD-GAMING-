@@ -1,0 +1,31 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+@tailwind base; @tailwind components; @tailwind utilities;
+*{-webkit-tap-highlight-color:transparent}
+body{background:#050505;color:#fff;font-family:Inter,system-ui,sans-serif}
+.glass{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(18px)}
+.glass-strong{background:rgba(20,20,20,.72);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(22px)}
+@keyframes rise{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+.rise{animation:rise .55s cubic-bezier(.22,1.4,.36,1) both}
+@keyframes pop{0%{transform:scale(.85)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
+.pop{animation:pop .35s cubic-bezier(.22,1.6,.36,1) both}
+@keyframes glowPulse{0%,100%{box-shadow:0 0 24px rgba(46,229,157,.35)}50%{box-shadow:0 0 44px rgba(46,229,157,.6)}}
+.glow{animation:glowPulse 2.4s ease-in-out infinite}
+.no-scrollbar::-webkit-scrollbar{display:none}
+.no-scrollbar{scrollbar-width:none}
+input,textarea,select{outline:none}
+input:focus,textarea:focus,select:focus{border-color:#2EE59D!important;box-shadow:0 0 0 3px rgba(46,229,157,.18)}
+.spring{transition:all .55s cubic-bezier(.22,1.45,.36,1)}
+.spring-fast{transition:all .35s cubic-bezier(.22,1.6,.36,1)}
+@keyframes shimmer{from{background-position:-400px 0}to{background-position:400px 0}}
+.skeleton{background:linear-gradient(90deg,rgba(255,255,255,.05) 25%,rgba(255,255,255,.14) 50%,rgba(255,255,255,.05) 75%);background-size:800px 100%;animation:shimmer 1.4s infinite}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.floaty{animation:floaty 3s ease-in-out infinite}
+@keyframes scanline{0%{top:8%}50%{top:88%}100%{top:8%}}
+.scanline{animation:scanline 1.6s ease-in-out infinite}
+@keyframes dropIn{0%{opacity:0;transform:translateY(-26px) scale(.6)}60%{opacity:1;transform:translateY(4px) scale(1.08)}100%{transform:none}}
+.drop-in{animation:dropIn .5s cubic-bezier(.22,1.5,.36,1) both}
+@keyframes toastIn{from{opacity:0;transform:translateY(24px) scale(.92)}to{opacity:1;transform:none}}
+.toast-in{animation:toastIn .45s cubic-bezier(.22,1.5,.36,1) both}
+@keyframes islandIn{from{transform:translate(-50%,-70px) scale(.7);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}
+.island-in{animation:islandIn .6s cubic-bezier(.22,1.5,.36,1) both}
+@keyframes liquidFill{from{transform:scaleY(0)}to{transform:scaleY(1)}}
