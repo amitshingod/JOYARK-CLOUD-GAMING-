@@ -29,3 +29,6 @@ input:focus,textarea:focus,select:focus{border-color:#2EE59D!important;box-shado
 @keyframes islandIn{from{transform:translate(-50%,-70px) scale(.7);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}
 .island-in{animation:islandIn .6s cubic-bezier(.22,1.5,.36,1) both}
 @keyframes liquidFill{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+
+html,body{overflow-x:clip;max-width:100%}
+img{max-width:100%}

@@ -1,13 +1,18 @@
-// Data layer — demo data today, Supabase-ready structure.
-// To go live: create Supabase tables (apps, reviews, bug_reports, profiles)
-// matching these types and replace the seed arrays with queries.
+// Data layer — Supabase is the real source when NEXT_PUBLIC_SUPABASE_ANON_KEY
+// is set (see lib/supabase.ts + supabase/schema.sql). Seed arrays below are
+// only the honest offline/demo fallback shown until the key is pasted in.
 export type AppItem = {
   id: string; name: string; developer: string; category: string;
   tagline: string; description: string; icon: string; color: string;
-  rating: number; ratings: number; downloads: string; size: string;
-  version: string; updated: string; tags: string[]; apkUrl?: string;
-  status: 'approved' | 'pending'; screenshots: string[];
+  rating: number; ratings: number; downloads: string; downloadsCount?: number;
+  size: string; version: string; updated: string; tags: string[];
+  apkUrl?: string; iconUrl?: string; screenshotUrls?: string[];
+  packageName?: string; ownerId?: string; createdAt?: string;
+  status: 'approved' | 'pending' | 'rejected'; screenshots: string[];
 };
+export const fmtCount = (n?: number) =>
+  n == null ? '0' : n >= 100000 ? (n / 100000).toFixed(1) + 'L'
+  : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K' : String(n);
 export type Review = { id: string; appId: string; user: string; stars: number; text: string; date: string };
 export type BugReport = { id: string; appId: string; title: string; detail: string; severity: string; status: string; date: string };
 

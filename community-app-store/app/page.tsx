@@ -1,20 +1,39 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Home, Compass, Upload, User, ShieldCheck, Star, Download, Bookmark, Bug, X, Check, ChevronLeft, Send, Heart, Flame, ThumbsUp, Sparkles, Youtube, Instagram, MessageCircle, ScanFace, Bell, Trash2, BadgeCheck, Zap, Grid3X3 } from 'lucide-react';
-import { SEED_APPS, SEED_REVIEWS, SEED_BUGS, CATEGORIES, AppItem, Review, BugReport } from '../lib/data';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Search, Home, Compass, Upload, User, ShieldCheck, Star, Download, Bookmark, Bug, X, Check, ChevronLeft, ChevronRight, Send, Sparkles, Youtube, Instagram, MessageCircle, ScanFace, Bell, Trash2, BadgeCheck, Zap, LayoutGrid, Menu, Settings, HelpCircle, Share2, TrendingUp, Clock, Trophy, Plus, Info, Globe, LogOut, Mail, Gamepad2, Music, Wrench, Brain, BookOpen, Users, Wallet, HeartPulse } from 'lucide-react';
+import { SEED_APPS, SEED_REVIEWS, SEED_BUGS, CATEGORIES, AppItem, Review, BugReport, fmtCount } from '../lib/data';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
-type View = 'home'|'explore'|'upload'|'profile'|'admin'|'detail'|'login';
+type View = 'home'|'apps'|'search'|'categories'|'menu'|'upload'|'profile'|'admin'|'detail'|'login'|'saved';
+const sb = supabase();
+const isUuid = (s:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s);
 const store = {
   get<T>(k:string, d:T):T { try{ const v=localStorage.getItem('cas-'+k); return v?JSON.parse(v):d }catch{ return d } },
   set(k:string,v:any){ try{localStorage.setItem('cas-'+k,JSON.stringify(v))}catch{} }
 };
+const CAT_ICONS:Record<string,any> = { All:LayoutGrid, Music, Games:Gamepad2, Tools:Wrench, AI:Brain, Education:BookOpen, Social:Users, Finance:Wallet, Health:HeartPulse };
+
+function mapApp(r:any):AppItem{ return {
+  id:r.id, name:r.name, developer:r.developer||'Developer', category:r.category||'Tools',
+  tagline:r.tagline||'', description:r.description||r.tagline||'', icon:r.icon||'📱',
+  iconUrl:r.icon_url||undefined, color:r.color||'#2EE59D', rating:Number(r.rating)||0,
+  ratings:r.ratings_count||0, downloads:fmtCount(r.downloads_count), downloadsCount:r.downloads_count||0,
+  size:r.size||'', version:r.version||'1.0', packageName:r.package_name||undefined,
+  updated:r.updated_at?new Date(r.updated_at).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'',
+  createdAt:r.created_at, tags:r.tags||[], apkUrl:r.apk_url||undefined, ownerId:r.owner_id||undefined,
+  status:r.status, screenshots:(r.screenshots&&r.screenshots.length)?r.screenshots:['Preview'],
+  screenshotUrls:r.screenshot_urls||[] }; }
+const mapReview=(r:any):Review=>({id:r.id,appId:r.app_id,user:r.user_name||'Guest',stars:r.stars,text:r.text,
+  date:r.created_at?new Date(r.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}):''});
+const mapBug=(r:any):BugReport=>({id:r.id,appId:r.app_id,title:r.title,detail:r.detail,severity:r.severity,status:r.status,
+  date:r.created_at?new Date(r.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}):''});
 
 /* ---------- 1. Liquid Tabs ---------- */
 function LiquidTabs({items,active,setActive}:{items:string[],active:string,setActive:(s:string)=>void}){
   const refs=useRef<Record<string,HTMLButtonElement|null>>({});
   const [pill,setPill]=useState({left:0,width:0});
   useEffect(()=>{ const el=refs.current[active]; if(el) setPill({left:el.offsetLeft,width:el.offsetWidth}); },[active,items]);
-  return <div className="relative flex gap-1 p-1.5 rounded-full glass overflow-x-auto no-scrollbar">
+  return <div className="relative flex gap-1 p-1.5 rounded-full glass overflow-x-auto no-scrollbar max-w-full">
     <div className="absolute top-1.5 bottom-1.5 rounded-full bg-[#2EE59D] spring" style={{left:pill.left,width:pill.width,boxShadow:'0 6px 24px rgba(46,229,157,.45)'}}/>
     {items.map(c=><button key={c} ref={e=>{refs.current[c]=e}} onClick={()=>setActive(c)}
       className={`relative z-10 px-4 py-2 rounded-full text-[13px] font-bold whitespace-nowrap spring-fast active:scale-90 ${active===c?'text-black':'text-white/60'}`}>{c}</button>)}
@@ -23,14 +42,13 @@ function LiquidTabs({items,active,setActive}:{items:string[],active:string,setAc
 
 /* ---------- 5. Liquid Rating ---------- */
 function LiquidRating({value,onRate}:{value:number,onRate?:(n:number)=>void}){
-  const [hover,setHover]=useState(0);
-  const shown=hover||value;
-  return <div className="flex items-center gap-1" onMouseLeave={()=>setHover(0)}>
-    {[1,2,3,4,5].map(n=><button key={n} disabled={!onRate}
+  const [hover,setHover]=useState(0); const shown=hover||value;
+  return <div className="flex items-center gap-1 flex-wrap" onMouseLeave={()=>setHover(0)}>
+    {[1,2,3,4,5].map(n=><button key={n} disabled={!onRate} aria-label={`${n} star`}
       onMouseEnter={()=>setHover(n)} onClick={()=>onRate?.(n)}
-      className="relative w-9 h-9 spring-fast active:scale-75" style={{transform:shown>=n?'scale(1.12) translateY(-2px)':'scale(1)'}}>
+      className="relative w-9 h-9 shrink-0 spring-fast active:scale-75" style={{transform:shown>=n?'scale(1.12) translateY(-2px)':'scale(1)'}}>
       <Star className="w-9 h-9 text-white/20" fill="currentColor"/>
-      <span className="absolute inset-0 overflow-hidden spring" style={{height:shown>=n?'100%':'0%',transformOrigin:'bottom'}}>
+      <span className="absolute inset-0 overflow-hidden spring" style={{height:shown>=n?'100%':'0%'}}>
         <Star className="w-9 h-9 text-[#FFC24D]" fill="#FFC24D" style={{filter:'drop-shadow(0 0 8px rgba(255,194,77,.7))'}}/>
       </span></button>)}
     <span className="ml-2 font-black text-lg">{shown?shown.toFixed(1):'0.0'}</span>
@@ -41,49 +59,53 @@ function LiquidRating({value,onRate}:{value:number,onRate?:(n:number)=>void}){
 function MagneticSave({saved,onToggle}:{saved:boolean,onToggle:()=>void}){
   const ref=useRef<HTMLButtonElement>(null); const [t,setT]=useState('translate(0,0) scale(1)');
   return <button ref={ref} onClick={onToggle}
-    onMouseMove={e=>{const r=ref.current!.getBoundingClientRect();const x=(e.clientX-r.left-r.width/2)*.35,y=(e.clientY-r.top-r.height/2)*.35;setT(`translate(${x}px,${y}px) scale(1.08)`)}}
+    onMouseMove={e=>{const r=ref.current!.getBoundingClientRect();const x=(e.clientX-r.left-r.width/2)*.3,y=(e.clientY-r.top-r.height/2)*.3;setT(`translate(${x}px,${y}px) scale(1.08)`)}}
     onMouseLeave={()=>setT('translate(0,0) scale(1)')}
-    className={`spring-fast flex items-center gap-2 px-4 py-2.5 rounded-full font-bold text-sm ${saved?'bg-[#2EE59D] text-black':'glass text-white'}`}
+    className={`spring-fast shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-full font-bold text-sm ${saved?'bg-[#2EE59D] text-black':'glass text-white'}`}
     style={{transform:t}}>
     <Bookmark className={`w-4 h-4 spring-fast ${saved?'scale-125':''}`} fill={saved?'currentColor':'none'}/>{saved?'Saved':'Save'}
   </button>;
 }
 
 /* ---------- 3. Reaction Dock ---------- */
-const REACTIONS=[{e:'❤️',c:'#FF4560',label:'Love'},{e:'🔥',c:'#FF8A2B',label:'Fire'},{e:'⭐',c:'#FFD13B',label:'Star'},{e:'👍',c:'#3B9EFF',label:'Like'},{e:'🚀',c:'#A86EFF',label:'Rocket'}];
+const REACTIONS=[{e:'❤️',c:'#FF4560'},{e:'🔥',c:'#FF8A2B'},{e:'⭐',c:'#FFD13B'},{e:'👍',c:'#3B9EFF'},{e:'🚀',c:'#A86EFF'}];
 function ReactionDock({onReact}:{onReact:(e:string)=>void}){
   const [hover,setHover]=useState(-1); const [drops,setDrops]=useState<{id:number,e:string,x:number}[]>([]);
-  return <div className="relative">
-    {drops.map(d=><span key={d.id} className="absolute -top-8 text-2xl drop-in pointer-events-none" style={{left:d.x}}>{d.e}</span>)}
-    <div className="flex items-end gap-2 p-2 rounded-[28px] glass w-fit mx-auto" onMouseLeave={()=>setHover(-1)}>
-      {REACTIONS.map((r,i)=>{const dist=hover<0?9:Math.abs(i-hover);const s=dist===0?1.55:dist===1?1.25:1;
-        return <button key={r.e} onMouseEnter={()=>setHover(i)}
-          onClick={e=>{onReact(r.e);const id=Date.now()+i;setDrops(d=>[...d,{id,e:r.e,x:30+i*52}]);setTimeout(()=>setDrops(d=>d.filter(x=>x.id!==id)),900)}}
-          className="w-11 h-11 rounded-full grid place-items-center text-[22px] spring-fast active:scale-90"
+  return <div className="relative max-w-full">
+    {drops.map(d=><span key={d.id} className="absolute -top-8 text-2xl drop-in pointer-events-none z-10" style={{left:d.x}}>{d.e}</span>)}
+    <div className="flex items-end gap-2 p-2 rounded-[28px] glass w-fit max-w-full mx-auto" onMouseLeave={()=>setHover(-1)}>
+      {REACTIONS.map((r,i)=>{const dist=hover<0?9:Math.abs(i-hover);const s=dist===0?1.45:dist===1?1.2:1;
+        return <button key={r.e} aria-label="reaction" onMouseEnter={()=>setHover(i)}
+          onClick={()=>{onReact(r.e);const id=Date.now()+i;setDrops(d=>[...d,{id,e:r.e,x:24+i*50}]);setTimeout(()=>setDrops(d=>d.filter(x=>x.id!==id)),900)}}
+          className="w-11 h-11 shrink-0 rounded-full grid place-items-center text-[22px] spring-fast active:scale-90"
           style={{transform:`scale(${s}) translateY(${dist===0?-8:dist===1?-3:0}px)`,background:hover===i?r.c+'33':'rgba(255,255,255,.06)',boxShadow:hover===i?`0 10px 28px ${r.c}66`:'none'}}>{r.e}</button>})}
     </div></div>;
 }
 
-/* ---------- 7. Live Download ---------- */
+/* ---------- 7. Live Download (real file, progress is UI only) ---------- */
 function LiveDownload({app,onDone}:{app:AppItem,onDone:()=>void}){
   const [p,setP]=useState(0);
-  useEffect(()=>{ if(p>=100){const t=setTimeout(onDone,700);return ()=>clearTimeout(t)}
-    const t=setTimeout(()=>setP(v=>Math.min(100,v+Math.random()*14+4)),160); return ()=>clearTimeout(t)},[p]);
+  useEffect(()=>{ if(p>=100){const t=setTimeout(onDone,600);return ()=>clearTimeout(t)}
+    const t=setTimeout(()=>setP(v=>Math.min(100,v+Math.random()*16+6)),150); return ()=>clearTimeout(t)},[p]);
   const done=p>=100;
   return <div className="glass rounded-[28px] p-5 rise">
     <div className="flex items-center gap-4">
-      <div className="w-14 h-14 rounded-2xl grid place-items-center text-3xl spring" style={{background:app.color+'26',transform:done?'scale(1.1) rotate(-4deg)':'scale(1)'}}>{app.icon}</div>
-      <div className="flex-1 min-w-0">
-        <p className="font-black truncate">{app.name}</p>
-        <p className="text-white/50 text-xs">{done?`Saved · ${app.size} · v${app.version}`:`Downloading… ${app.size}`}</p>
-      </div>
-      <span className={`font-black text-xl spring ${done?'text-[#2EE59D] scale-110':''}`}>{done?<Check className="w-7 h-7"/>:`${Math.floor(p)}%`}</span>
+      <AppIcon app={app} size={56}/>
+      <div className="flex-1 min-w-0"><p className="font-black truncate">{app.name}</p>
+        <p className="text-white/50 text-xs">{done?`Ready · ${app.size} · v${app.version}`:'Download taiyaar thay chhe…'}</p></div>
+      <span className={`font-black text-xl shrink-0 spring ${done?'text-[#2EE59D]':''}`}>{done?<Check className="w-7 h-7"/>:`${Math.floor(p)}%`}</span>
     </div>
     <div className="mt-4 h-3.5 rounded-full bg-white/10 overflow-hidden">
       <div className="h-full rounded-full spring" style={{width:p+'%',background:'linear-gradient(90deg,#1DB87A,#2EE59D,#7CFFC4)',boxShadow:'0 0 18px rgba(46,229,157,.8)'}}/>
     </div>
-    {done&&app.apkUrl&&<a href={app.apkUrl} target="_blank" className="mt-4 flex items-center justify-center gap-2 bg-[#2EE59D] text-black font-black py-3.5 rounded-full spring-fast active:scale-95 pop"><Download className="w-5 h-5"/> Open / Install</a>}
+    {done&&app.apkUrl&&<a href={app.apkUrl} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-2 bg-[#2EE59D] text-black font-black py-3.5 rounded-full spring-fast active:scale-95 pop"><Download className="w-5 h-5"/> Open / Install</a>}
+    {done&&!app.apkUrl&&<p className="mt-3 text-white/50 text-sm">Aa app nu download link haji mukayu nathi.</p>}
   </div>;
+}
+
+function AppIcon({app,size=56}:{app:AppItem,size?:number}){
+  if(app.iconUrl) return <img src={app.iconUrl} alt={app.name} className="rounded-[18px] object-cover shrink-0" style={{width:size,height:size}}/>;
+  return <div className="rounded-[18px] grid place-items-center shrink-0" style={{width:size,height:size,fontSize:size*0.5,background:`linear-gradient(145deg,${app.color}38,${app.color}14)`,border:`1px solid ${app.color}55`}}>{app.icon}</div>;
 }
 
 /* ---------- 6. Split Confirm ---------- */
@@ -97,78 +119,120 @@ function SplitConfirm({title,sub,confirmLabel,onConfirm,onCancel,danger}:{title:
         <button onClick={onCancel} className="flex-1 py-4 rounded-full glass font-bold spring active:scale-95"
           style={{transform:split?'translateX(0)':'translateX(52%)',opacity:split?1:0}}>Cancel</button>
         <button onClick={onConfirm} className={`flex-1 py-4 rounded-full font-black spring active:scale-95 ${danger?'bg-[#FF5D73] text-white':'bg-[#2EE59D] text-black'}`}
-          style={{transform:split?'translateX(0)':'translateX(-52%)',opacity:split?1:0,boxShadow:split?'0 12px 32px rgba(46,229,157,.35)':'none'}}>{confirmLabel}</button>
+          style={{transform:split?'translateX(0)':'translateX(-52%)',opacity:split?1:0}}>{confirmLabel}</button>
       </div></div></div>;
 }
 
-/* ---------- 9. Dynamic Island notification ---------- */
+/* ---------- 9. Dynamic Island ---------- */
 function DynamicIsland({msg}:{msg:string|null}){
   if(!msg) return null;
-  return <div className="fixed top-3 left-1/2 z-[60] island-in">
-    <div className="flex items-center gap-3 bg-black border border-white/15 rounded-full pl-3 pr-5 py-2.5 shadow-2xl" style={{boxShadow:'0 18px 44px rgba(0,0,0,.7),0 0 0 1px rgba(46,229,157,.25)'}}>
-      <span className="w-8 h-8 rounded-full bg-[#2EE59D] grid place-items-center pop"><Bell className="w-4 h-4 text-black"/></span>
-      <span className="font-bold text-sm whitespace-nowrap">{msg}</span>
-      <span className="flex gap-1">{[0,1,2].map(i=><span key={i} className="w-1 rounded-full bg-[#2EE59D] floaty" style={{height:8+i*4,animationDelay:i*.15+'s'}}/>)}</span>
+  return <div className="fixed top-3 left-1/2 z-[60] island-in max-w-[94vw]">
+    <div className="flex items-center gap-3 bg-black border border-white/15 rounded-full pl-3 pr-5 py-2.5 shadow-2xl">
+      <span className="w-8 h-8 shrink-0 rounded-full bg-[#2EE59D] grid place-items-center pop"><Bell className="w-4 h-4 text-black"/></span>
+      <span className="font-bold text-sm truncate">{msg}</span>
+      <span className="flex gap-1 shrink-0">{[0,1,2].map(i=><span key={i} className="w-1 rounded-full bg-[#2EE59D] floaty" style={{height:8+i*4,animationDelay:i*.15+'s'}}/>)}</span>
     </div></div>;
 }
 
-/* ---------- 2. OTP Fusion + 4. Face ID ---------- */
-function LoginScreen({onLogin,notify}:{onLogin:(name:string)=>void,notify:(m:string)=>void}){
-  const [mode,setMode]=useState<'face'|'otp'>('face');
+/* ---------- 2. OTP Fusion + 4. Face ID + Google ---------- */
+function LoginScreen({notify,onDemoLogin}:{notify:(m:string)=>void,onDemoLogin:(n:string)=>void}){
+  const [mode,setMode]=useState<'google'|'otp'>('google');
   const [scan,setScan]=useState<'idle'|'scanning'|'done'>('idle');
-  const [otp,setOtp]=useState<string[]>(['','','','']);
-  const [fused,setFused]=useState(false);
-  const startScan=()=>{setScan('scanning');setTimeout(()=>{setScan('done');setTimeout(()=>onLogin('Amit'),650)},1600)};
+  const [email,setEmail]=useState(''); const [sent,setSent]=useState(false);
+  const [otp,setOtp]=useState<string[]>(['','','','','','']); const [fused,setFused]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const google=async()=>{ setScan('scanning');
+    if(!sb){ setTimeout(()=>{setScan('done');setTimeout(()=>onDemoLogin('Amit'),600)},1200); return; }
+    const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}});
+    if(error){ setScan('idle'); notify('Google login fail: '+error.message); } };
+  const sendOtp=async()=>{ if(!email.includes('@')){notify('Sacho email nakho');return}
+    if(!sb){ setSent(true); notify('Demo mode — koi pan 6 ank nakho'); return; }
+    setBusy(true); const {error}=await sb.auth.signInWithOtp({email}); setBusy(false);
+    if(error) notify(error.message); else { setSent(true); notify('OTP email par moklyo 📩'); } };
+  const verify=async(code:string)=>{ setFused(true);
+    if(!sb){ setTimeout(()=>onDemoLogin(email.split('@')[0]||'Amit'),700); return; }
+    const {error}=await sb.auth.verifyOtp({email,token:code,type:'email'});
+    if(error){ setFused(false); notify('OTP khoto chhe, fari try karo'); } };
   const setDigit=(i:number,v:string)=>{const d=v.replace(/\D/g,'').slice(-1);const next=[...otp];next[i]=d;setOtp(next);
-    if(d&&i<3)document.getElementById('otp-'+(i+1))?.focus();
-    if(next.every(x=>x)){setFused(true);setTimeout(()=>onLogin('Amit'),900)}};
-  return <div className="max-w-sm mx-auto pt-10 rise">
+    if(d&&i<5)document.getElementById('otp-'+(i+1))?.focus();
+    if(next.every(x=>x)) verify(next.join(''));};
+  return <div className="max-w-sm mx-auto pt-8 rise px-1">
     <div className="text-center">
       <img src="/logo.jpg" className="w-20 h-20 rounded-[24px] mx-auto glow" alt="AMITKODE"/>
-      <h2 className="font-black text-2xl mt-4">Welcome back</h2>
-      <p className="text-white/50 text-sm">Face ID ke OTP thi login karo</p>
+      <h2 className="font-black text-2xl mt-4">Welcome</h2>
+      <p className="text-white/50 text-sm">{sb?'Google ke email OTP thi login karo':'Supabase key pending — demo login'}</p>
     </div>
-    <div className="mt-6"><LiquidTabs items={['Face ID','OTP']} active={mode==='face'?'Face ID':'OTP'} setActive={s=>setMode(s==='Face ID'?'face':'otp')}/></div>
-    {mode==='face'?<div className="mt-8 text-center">
-      <button onClick={startScan} className="relative w-44 h-44 mx-auto rounded-[44px] glass grid place-items-center spring active:scale-95 overflow-hidden">
+    <div className="mt-6"><LiquidTabs items={['Google','Email OTP']} active={mode==='google'?'Google':'Email OTP'} setActive={s=>setMode(s==='Google'?'google':'otp')}/></div>
+    {mode==='google'?<div className="mt-8 text-center">
+      <button onClick={google} className="relative w-40 h-40 mx-auto rounded-[44px] glass grid place-items-center spring active:scale-95 overflow-hidden" aria-label="Google login">
         <ScanFace className={`w-24 h-24 spring ${scan==='done'?'text-[#2EE59D] scale-110':'text-white/85'}`} strokeWidth={1.2}/>
         {scan==='scanning'&&<span className="scanline absolute left-4 right-4 h-1 rounded-full bg-[#2EE59D]" style={{boxShadow:'0 0 24px #2EE59D'}}/>}
         {scan==='done'&&<span className="absolute inset-0 grid place-items-center bg-[#2EE59D]/15"><Check className="w-16 h-16 text-[#2EE59D] pop"/></span>}
       </button>
-      <p className="mt-4 font-bold">{scan==='done'?'Unlocked ✓':scan==='scanning'?'Scanning…':'Tap to scan'}</p>
-      <p className="text-white/40 text-xs mt-1">Demo auth — Supabase Auth plug-in ready</p>
-    </div>:<div className="mt-8 text-center">
-      <div className="flex justify-center" style={{gap:fused?0:12}}>
-        {otp.map((d,i)=><input key={i} id={'otp-'+i} value={d} inputMode="numeric" onChange={e=>setDigit(i,e.target.value)}
-          className="w-16 h-20 text-center text-3xl font-black glass spring"
-          style={{borderRadius:fused?(i===0?'24px 0 0 24px':i===3?'0 24px 24px 0':'0'):'24px',borderColor:d?'#2EE59D':undefined,transform:d?'scale(1.05)':'scale(1)',background:fused?'rgba(46,229,157,.16)':undefined}}/>)}
+      <button onClick={google} className="mt-6 w-full bg-white text-black font-black py-4 rounded-full flex items-center justify-center gap-2 spring-fast active:scale-95">
+        <Globe className="w-5 h-5"/> Continue with Google</button>
+      <p className="text-white/40 text-xs mt-3">Face ID animation pachhi Google login khulshe</p>
+    </div>:<div className="mt-8">
+      <div className="relative">
+        <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-white/40"/>
+        <input value={email} onChange={e=>setEmail(e.target.value)} type="email" placeholder="tamaro@email.com"
+          className="w-full glass rounded-full py-3.5 pl-12 pr-4 font-semibold placeholder:text-white/35"/>
       </div>
-      <p className="mt-4 font-bold">{fused?'Verified ✓':'4-digit OTP nakho (demo: koi pan)'}</p>
-      <button onClick={()=>{setOtp(['','','','']);setFused(false)}} className="text-[#2EE59D] text-sm font-bold mt-2">Reset</button>
+      {!sent?<button onClick={sendOtp} disabled={busy} className="mt-4 w-full bg-[#2EE59D] text-black font-black py-4 rounded-full spring-fast active:scale-95 disabled:opacity-40">{busy?'Moklu chhu…':'OTP Moklo'}</button>
+      :<div className="mt-6 text-center">
+        <div className="flex justify-center max-w-full" style={{gap:fused?0:8}}>
+          {otp.map((d,i)=><input key={i} id={'otp-'+i} value={d} inputMode="numeric" aria-label={`OTP ${i+1}`} onChange={e=>setDigit(i,e.target.value)}
+            className="w-11 h-16 sm:w-14 sm:h-20 text-center text-2xl font-black glass spring"
+            style={{borderRadius:fused?(i===0?'20px 0 0 20px':i===5?'0 20px 20px 0':'0'):'20px',borderColor:d?'#2EE59D':undefined,transform:d?'scale(1.05)':'scale(1)',background:fused?'rgba(46,229,157,.16)':undefined}}/>)}
+        </div>
+        <p className="mt-4 font-bold">{fused?'Verified ✓':'Email ma aavelo 6-ank no OTP nakho'}</p>
+        <button onClick={()=>{setOtp(['','','','','','']);setFused(false);setSent(false)}} className="text-[#2EE59D] text-sm font-bold mt-2">Fari moklo</button>
+      </div>}
     </div>}
   </div>;
 }
 
-/* ---------- App Card (extra motion: tilt + stagger) ---------- */
+/* ---------- Cards & rows (no overlap: fixed icon, min-w-0 text) ---------- */
 function AppCard({app,i,onOpen,saved,onSave}:{app:AppItem,i:number,onOpen:()=>void,saved:boolean,onSave:()=>void}){
   return <div className="glass rounded-[26px] p-4 rise spring-fast hover:-translate-y-1 active:scale-[.98] cursor-pointer"
     style={{animationDelay:(i%8)*60+'ms'}} onClick={onOpen}>
     <div className="flex items-start gap-3">
-      <div className="w-14 h-14 shrink-0 rounded-[18px] grid place-items-center text-[28px] floaty" style={{background:`linear-gradient(145deg,${app.color}38,${app.color}14)`,border:`1px solid ${app.color}55`,animationDelay:i*.2+'s'}}>{app.icon}</div>
+      <AppIcon app={app} size={56}/>
       <div className="flex-1 min-w-0">
         <p className="font-black truncate flex items-center gap-1">{app.name}{app.developer==='AMITKODE'&&<BadgeCheck className="w-4 h-4 text-[#2EE59D] shrink-0"/>}</p>
         <p className="text-white/45 text-xs truncate">{app.developer} · {app.category}</p>
         <p className="text-white/65 text-[13px] mt-1 line-clamp-2">{app.tagline}</p>
       </div>
-      <button onClick={e=>{e.stopPropagation();onSave()}} className="spring-fast active:scale-75 shrink-0">
+      <button aria-label="save" onClick={e=>{e.stopPropagation();onSave()}} className="spring-fast active:scale-75 shrink-0 p-1">
         <Bookmark className={`w-5 h-5 ${saved?'text-[#2EE59D] scale-125':'text-white/35'}`} fill={saved?'#2EE59D':'none'}/></button>
     </div>
-    <div className="flex items-center gap-4 mt-3 text-xs font-bold text-white/55">
+    <div className="flex items-center gap-3 mt-3 text-xs font-bold text-white/55 flex-wrap">
       <span className="flex items-center gap-1 text-[#FFC24D]"><Star className="w-3.5 h-3.5" fill="#FFC24D"/>{app.rating||'New'}</span>
       <span className="flex items-center gap-1"><Download className="w-3.5 h-3.5"/>{app.downloads}</span>
-      <span>{app.size}</span><span className="ml-auto text-[#2EE59D]">GET</span>
+      <span>{app.size}</span><span className="ml-auto text-[#2EE59D] font-black">GET</span>
     </div>
   </div>;
+}
+function AppRow({app,onOpen}:{app:AppItem,onOpen:()=>void}){
+  return <button onClick={onOpen} className="w-full glass rounded-[22px] p-3 flex items-center gap-3 text-left rise spring-fast active:scale-[.98]">
+    <AppIcon app={app} size={52}/>
+    <span className="flex-1 min-w-0">
+      <span className="font-black truncate flex items-center gap-1">{app.name}{app.developer==='AMITKODE'&&<BadgeCheck className="w-4 h-4 text-[#2EE59D] shrink-0"/>}</span>
+      <span className="block text-white/45 text-xs truncate">{app.category} · {app.size} · ⭐ {app.rating||'New'} · ⬇ {app.downloads}</span>
+    </span>
+    <span className="shrink-0 w-10 h-10 rounded-full bg-[#2EE59D] text-black grid place-items-center"><Download className="w-5 h-5"/></span>
+  </button>;
+}
+function Rail({title,icon:Icon,apps,onOpen,onSeeAll}:{title:string,icon:any,apps:AppItem[],onOpen:(a:AppItem)=>void,onSeeAll:()=>void}){
+  if(!apps.length) return null;
+  return <section className="mt-7">
+    <div className="flex items-center gap-2 mb-3">
+      <span className="w-8 h-8 rounded-xl bg-[#2EE59D]/15 grid place-items-center shrink-0"><Icon className="w-4.5 h-4.5 text-[#2EE59D]"/></span>
+      <h3 className="font-black text-[17px] flex-1 truncate">{title}</h3>
+      <button onClick={onSeeAll} className="text-[#2EE59D] text-sm font-black shrink-0 flex items-center">See all <ChevronRight className="w-4 h-4"/></button>
+    </div>
+    <div className="space-y-2.5">{apps.slice(0,4).map(a=><AppRow key={a.id} app={a} onOpen={()=>onOpen(a)}/>)}</div>
+  </section>;
 }
 
 export default function Page(){
@@ -178,7 +242,9 @@ export default function Page(){
   const [bugs,setBugs]=useState<BugReport[]>(SEED_BUGS);
   const [saved,setSaved]=useState<string[]>([]);
   const [user,setUser]=useState<string|null>(null);
-  const [cat,setCat]=useState('All'); const [query,setQuery]=useState('');
+  const [userId,setUserId]=useState<string|null>(null);
+  const [isAdmin,setIsAdmin]=useState(false);
+  const [cat,setCat]=useState('All'); const [query,setQuery]=useState(''); const [sort,setSort]=useState('Popular');
   const [current,setCurrent]=useState<AppItem|null>(null);
   const [island,setIsland]=useState<string|null>(null);
   const [confirm,setConfirm]=useState<null|{title:string,sub:string,label:string,danger?:boolean,fn:()=>void}>(null);
@@ -186,210 +252,404 @@ export default function Page(){
   const [loading,setLoading]=useState(true);
   const [reactions,setReactions]=useState<Record<string,number>>({});
   const islandTimer=useRef<any>(null);
-  const notify=(m:string)=>{setIsland(m);clearTimeout(islandTimer.current);islandTimer.current=setTimeout(()=>setIsland(null),3200)};
+  const notify=useCallback((m:string)=>{setIsland(m);clearTimeout(islandTimer.current);islandTimer.current=setTimeout(()=>setIsland(null),3400)},[]);
+  const go=(v:View)=>{setView(v);if(typeof window!=='undefined')window.scrollTo({top:0,behavior:'smooth'})};
 
-  useEffect(()=>{ setApps(store.get('apps',SEED_APPS)); setReviews(store.get('reviews',SEED_REVIEWS));
-    setBugs(store.get('bugs',SEED_BUGS)); setSaved(store.get('saved',[])); setUser(store.get('user',null));
-    const t=setTimeout(()=>setLoading(false),900); return ()=>clearTimeout(t); },[]);
-  useEffect(()=>{store.set('apps',apps)},[apps]); useEffect(()=>{store.set('reviews',reviews)},[reviews]);
-  useEffect(()=>{store.set('bugs',bugs)},[bugs]); useEffect(()=>{store.set('saved',saved)},[saved]);
+  const loadRemote=useCallback(async()=>{
+    if(!sb) return;
+    const [a,r,b]=await Promise.all([
+      sb.from('apps').select('*').order('created_at',{ascending:false}),
+      sb.from('reviews').select('*').order('created_at',{ascending:false}).limit(200),
+      sb.from('bug_reports').select('*').order('created_at',{ascending:false}).limit(200)]);
+    if(a.data) setApps(a.data.map(mapApp));
+    if(r.data) setReviews(r.data.map(mapReview));
+    if(b.data) setBugs(b.data.map(mapBug));
+    setLoading(false);
+  },[]);
 
-  const approved=apps.filter(a=>a.status==='approved');
-  const filtered=approved.filter(a=>(cat==='All'||a.category===cat)&&(a.name+a.developer+a.tagline+a.tags.join(' ')).toLowerCase().includes(query.toLowerCase()));
-  const featured=approved[0];
-  const go=(v:View)=>{setView(v);window.scrollTo({top:0,behavior:'smooth'})};
-  const toggleSave=(id:string)=>{setSaved(s=>s.includes(id)?s.filter(x=>x!==id):[...s,id]);notify(saved.includes(id)?'Saved mathi kadhyu':'Saved ✓')};
+  useEffect(()=>{
+    if(!sb){ setApps(store.get('apps',SEED_APPS)); setReviews(store.get('reviews',SEED_REVIEWS));
+      setBugs(store.get('bugs',SEED_BUGS)); setSaved(store.get('saved',[])); setUser(store.get('user',null));
+      const t=setTimeout(()=>setLoading(false),700); return ()=>clearTimeout(t); }
+    loadRemote();
+    const applySession=async(session:any)=>{
+      const u=session?.user;
+      if(!u){ setUser(null); setUserId(null); setIsAdmin(false); return; }
+      setUserId(u.id);
+      setUser(u.user_metadata?.full_name||u.user_metadata?.name||(u.email||'User').split('@')[0]);
+      const {data:prof}=await sb.from('profiles').select('*').eq('id',u.id).maybeSingle();
+      if(prof){ if(prof.display_name) setUser(prof.display_name); setIsAdmin(Boolean(prof.is_admin)); }
+      const {data:sv}=await sb.from('saved_apps').select('app_id').eq('user_id',u.id);
+      if(sv) setSaved(sv.map((x:any)=>x.app_id));
+      loadRemote();
+    };
+    sb.auth.getSession().then(({data})=>applySession(data.session));
+    const {data:sub}=sb.auth.onAuthStateChange((_e,session)=>applySession(session));
+    const ch=sb.channel('store-live')
+      .on('postgres_changes',{event:'*',schema:'public',table:'apps'},()=>loadRemote())
+      .on('postgres_changes',{event:'*',schema:'public',table:'reviews'},()=>loadRemote())
+      .on('postgres_changes',{event:'*',schema:'public',table:'bug_reports'},()=>loadRemote())
+      .subscribe();
+    return ()=>{ sub.subscription.unsubscribe(); sb.removeChannel(ch); };
+  },[loadRemote]);
+
+  useEffect(()=>{ if(!sb) store.set('apps',apps) },[apps]);
+  useEffect(()=>{ if(!sb) store.set('reviews',reviews) },[reviews]);
+  useEffect(()=>{ if(!sb) store.set('bugs',bugs) },[bugs]);
+  useEffect(()=>{ if(!sb) store.set('saved',saved) },[saved]);
+
+  const approved=useMemo(()=>apps.filter(a=>a.status==='approved'),[apps]);
+  const match=(a:AppItem)=>(cat==='All'||a.category===cat)&&(a.name+a.developer+a.tagline+a.category+a.tags.join(' ')).toLowerCase().includes(query.toLowerCase());
+  const filtered=approved.filter(match);
+  const sortedApps=useMemo(()=>{ const list=[...filtered];
+    if(sort==='Popular') list.sort((x,y)=>(y.downloadsCount||0)-(x.downloadsCount||0));
+    if(sort==='Top Rated') list.sort((x,y)=>y.rating-x.rating);
+    if(sort==='Newest') list.sort((x,y)=>String(y.createdAt||'').localeCompare(String(x.createdAt||'')));
+    return list; },[filtered,sort]);
+  const trending=[...approved].sort((x,y)=>(y.downloadsCount||0)-(x.downloadsCount||0));
+  const topRated=[...approved].sort((x,y)=>y.rating-x.rating);
+  const newest=[...approved].sort((x,y)=>String(y.createdAt||'').localeCompare(String(x.createdAt||'')));
+  const featured=approved.find(a=>a.developer==='AMITKODE')||approved[0];
+  const catCount=(c:string)=>c==='All'?approved.length:approved.filter(a=>a.category===c).length;
+
+  const toggleSave=async(id:string)=>{
+    const has=saved.includes(id);
+    setSaved(s=>has?s.filter(x=>x!==id):[...s,id]); notify(has?'Saved mathi kadhyu':'Saved ✓');
+    if(sb&&userId&&isUuid(id)){ if(has) await sb.from('saved_apps').delete().eq('user_id',userId).eq('app_id',id);
+      else await sb.from('saved_apps').insert({user_id:userId,app_id:id}); }
+    else if(sb&&!userId) notify('Save karva login karo');
+  };
   const openApp=(a:AppItem)=>{setCurrent(a);setDownloading(null);go('detail')};
+  const doDownload=async(a:AppItem)=>{
+    setDownloading(a);
+    if(sb&&isUuid(a.id)){ const {data}=await sb.rpc('increment_download',{p_app_id:a.id});
+      if(typeof data==='number') setApps(xs=>xs.map(x=>x.id===a.id?{...x,downloadsCount:data,downloads:fmtCount(data)}:x)); }
+  };
+  const logout=async()=>{ if(sb) await sb.auth.signOut(); setUser(null); setUserId(null); setIsAdmin(false); store.set('user',null); notify('Logout thai gayu'); go('home'); };
 
-  const nav:[View,string,any][]=[['home','Home',Home],['explore','Explore',Compass],['upload','Upload',Upload],['profile','Profile',User]];
+  const nav:[View,string,any][]=[['home','Home',Home],['apps','Apps',Compass],['search','Search',Search],['categories','Categories',LayoutGrid],['menu','Menu',Menu]];
 
-  return <div className="min-h-screen max-w-3xl mx-auto px-4 pb-32 relative">
-    {/* ambient glow orbs */}
+  return <div className="min-h-screen max-w-3xl mx-auto px-4 pb-36 relative overflow-x-clip">
     <div className="pointer-events-none fixed -top-32 -left-32 w-96 h-96 rounded-full opacity-25" style={{background:'radial-gradient(circle,#2EE59D55,transparent 65%)'}}/>
     <div className="pointer-events-none fixed top-1/3 -right-40 w-96 h-96 rounded-full opacity-15" style={{background:'radial-gradient(circle,#38BDF855,transparent 65%)'}}/>
     <DynamicIsland msg={island}/>
     {confirm&&<SplitConfirm title={confirm.title} sub={confirm.sub} confirmLabel={confirm.label} danger={confirm.danger}
       onCancel={()=>setConfirm(null)} onConfirm={()=>{confirm.fn();setConfirm(null)}}/>}
 
-    {/* Header */}
-    <header className="sticky top-0 z-40 -mx-4 px-4 pt-4 pb-3" style={{background:'linear-gradient(#050505 75%,transparent)'}}>
-      <div className="flex items-center gap-3">
-        <img src="/logo.jpg" className="w-11 h-11 rounded-2xl glow" alt="AMITKODE"/>
+    <header className="sticky top-0 z-40 -mx-4 px-4 pt-4 pb-3" style={{background:'linear-gradient(#050505 78%,transparent)'}}>
+      <div className="flex items-center gap-2">
+        <img src="/logo.jpg" className="w-10 h-10 rounded-2xl glow shrink-0" alt="AMITKODE"/>
         <div className="flex-1 min-w-0">
-          <h1 className="font-black text-[17px] leading-tight tracking-tight">COMMUNITY <span className="text-[#2EE59D]">APP STORE</span></h1>
-          <p className="text-white/45 text-[11px] font-semibold">by AMITKODE · phone thi j badhu</p>
+          <h1 className="font-black text-[15px] leading-tight tracking-tight truncate">COMMUNITY <span className="text-[#2EE59D]">APP STORE</span></h1>
+          <p className="text-white/45 text-[11px] font-semibold truncate">by AMITKODE · {sb?'Live · Supabase':'Demo mode'}</p>
         </div>
-        <button onClick={()=>go('admin')} className="glass w-11 h-11 rounded-full grid place-items-center spring-fast active:scale-90 relative">
-          <ShieldCheck className="w-5 h-5"/>{apps.some(a=>a.status==='pending')&&<span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#FF5D73] pop"/>}
+        <button aria-label="publish" onClick={()=>go('upload')} className="w-10 h-10 shrink-0 rounded-full bg-[#2EE59D] text-black grid place-items-center spring-fast active:scale-90"><Plus className="w-5 h-5"/></button>
+        <button aria-label="notifications" onClick={()=>notify(apps.some(a=>a.status==='pending')?'Navi app approval ma chhe':'Badhu up to date chhe ✓')} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90 relative">
+          <Bell className="w-5 h-5"/>{apps.some(a=>a.status==='pending')&&<span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#FF5D73] pop"/>}
         </button>
-        <button onClick={()=>user?go('profile'):go('login')} className="spring-fast active:scale-90">
-          {user?<span className="w-11 h-11 rounded-full bg-[#2EE59D] text-black font-black grid place-items-center">{user[0]}</span>
-               :<span className="px-4 py-2.5 rounded-full bg-[#2EE59D] text-black font-black text-sm">Login</span>}
+        <button aria-label="admin" onClick={()=>go('admin')} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90"><ShieldCheck className="w-5 h-5"/></button>
+        <button onClick={()=>user?go('profile'):go('login')} className="spring-fast active:scale-90 shrink-0">
+          {user?<span className="w-10 h-10 rounded-full bg-[#2EE59D] text-black font-black grid place-items-center">{user[0]}</span>
+               :<span className="px-3.5 py-2.5 rounded-full bg-[#2EE59D] text-black font-black text-sm">Login</span>}
         </button>
       </div>
-      {(view==='home'||view==='explore')&&<div className="relative mt-4 rise">
-        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-white/40"/>
-        <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Apps, games, AI tools shodho…"
-          className="w-full glass rounded-full py-3.5 pl-12 pr-4 font-semibold placeholder:text-white/35 spring"/>
-        {query&&<button onClick={()=>setQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/10 grid place-items-center pop"><X className="w-4 h-4"/></button>}
+      {!isSupabaseConfigured&&<div className="mt-3 rounded-2xl px-4 py-2.5 text-[12px] font-bold bg-[#FBBF24]/15 border border-[#FBBF24]/40 text-[#FDE68A]">
+        ⚠️ Supabase key haji mukyo nathi — atyare demo data chhe. Key mukta j badhu real thai jashe.
       </div>}
     </header>
 
-    {view==='login'&&<LoginScreen notify={notify} onLogin={n=>{setUser(n);store.set('user',n);notify(`Welcome, ${n} ⚡`);go('home')}}/>}
+    {view==='login'&&<LoginScreen notify={notify} onDemoLogin={n=>{setUser(n);store.set('user',n);notify(`Welcome, ${n} ⚡`);go('home')}}/>}
 
-    {(view==='home'||view==='explore')&&<>
-      {view==='home'&&featured&&<section className="mt-2 rounded-[32px] p-6 relative overflow-hidden rise cursor-pointer spring-fast active:scale-[.99]" onClick={()=>openApp(featured)}
+    {view==='home'&&<>
+      <button onClick={()=>go('search')} className="w-full glass rounded-full py-3.5 px-5 flex items-center gap-3 text-white/40 font-semibold rise spring-fast active:scale-[.99]">
+        <Search className="w-5 h-5 shrink-0"/><span className="truncate">Search apps, games, tools…</span></button>
+      <div className="grid grid-cols-3 gap-2 mt-4 text-center">
+        {[[String(approved.length),'Apps'],[String(CATEGORIES.length-1),'Categories'],['100%','Free']].map(([v,l])=>
+          <div key={l} className="glass rounded-2xl py-3 rise"><p className="font-black text-[#2EE59D]">{v}</p><p className="text-white/45 text-[11px] font-bold">{l}</p></div>)}
+      </div>
+      {featured&&<section className="mt-5 rounded-[32px] p-6 relative overflow-hidden rise cursor-pointer spring-fast active:scale-[.99]" onClick={()=>openApp(featured)}
         style={{background:'linear-gradient(140deg,#0B2E1F,#071510 55%,#050505)',border:'1px solid rgba(46,229,157,.35)'}}>
         <span className="text-[11px] font-black tracking-[.2em] text-[#2EE59D] flex items-center gap-1"><Sparkles className="w-3.5 h-3.5"/> FEATURED</span>
         <div className="flex items-center gap-4 mt-3">
-          <div className="text-6xl floaty">{featured.icon}</div>
-          <div><h2 className="font-black text-2xl leading-tight">{featured.name}</h2>
-          <p className="text-white/60 text-sm">{featured.tagline}</p></div>
+          <div className="floaty shrink-0"><AppIcon app={featured} size={72}/></div>
+          <div className="min-w-0"><h2 className="font-black text-2xl leading-tight truncate">{featured.name}</h2>
+          <p className="text-white/60 text-sm line-clamp-2">{featured.tagline}</p></div>
         </div>
-        <span className="inline-flex items-center gap-2 mt-5 bg-[#2EE59D] text-black font-black px-5 py-2.5 rounded-full spring-fast"><Download className="w-4 h-4"/> Get App</span>
+        <span className="inline-flex items-center gap-2 mt-5 bg-[#2EE59D] text-black font-black px-5 py-2.5 rounded-full"><Download className="w-4 h-4"/> Get App</span>
       </section>}
-
-      <div className="mt-5"><LiquidTabs items={CATEGORIES} active={cat} setActive={setCat}/></div>
-
-      <h3 className="font-black text-lg mt-6 mb-3 flex items-center gap-2"><Zap className="w-5 h-5 text-[#2EE59D]"/>{cat==='All'?'Badha Apps':cat} <span className="text-white/35 text-sm font-bold">({filtered.length})</span></h3>
-      {loading?<div className="grid sm:grid-cols-2 gap-3">{[1,2,3,4].map(i=><div key={i} className="skeleton rounded-[26px] h-32"/>)}</div>
-      :filtered.length===0?<div className="text-center py-16 rise"><p className="text-5xl">🔍</p><p className="font-black mt-3">Kai malyu nahi</p><p className="text-white/45 text-sm">Biju naam try karo</p></div>
-      :<div className="grid sm:grid-cols-2 gap-3">{filtered.map((a,i)=><AppCard key={a.id} app={a} i={i} saved={saved.includes(a.id)} onSave={()=>toggleSave(a.id)} onOpen={()=>openApp(a)}/>)}</div>}
+      <div className="mt-5"><LiquidTabs items={CATEGORIES} active={cat} setActive={c=>{setCat(c);go('apps')}}/></div>
+      {loading?<div className="grid sm:grid-cols-2 gap-3 mt-6">{[1,2,3,4].map(i=><div key={i} className="skeleton rounded-[26px] h-32"/>)}</div>
+      :<>
+        <Rail title="Trending Now" icon={TrendingUp} apps={trending} onOpen={openApp} onSeeAll={()=>{setSort('Popular');go('apps')}}/>
+        <Rail title="Popular Apps" icon={Trophy} apps={topRated} onOpen={openApp} onSeeAll={()=>{setSort('Top Rated');go('apps')}}/>
+        <Rail title="New Releases" icon={Clock} apps={newest} onOpen={openApp} onSeeAll={()=>{setSort('Newest');go('apps')}}/>
+      </>}
     </>}
 
-    {view==='detail'&&current&&<Detail app={current} reviews={reviews.filter(r=>r.appId===current.id)} bugs={bugs.filter(b=>b.appId===current.id)}
-      saved={saved.includes(current.id)} onSave={()=>toggleSave(current.id)} back={()=>go('home')}
-      downloading={downloading} setDownloading={setDownloading} notify={notify} setConfirm={setConfirm}
-      reactionCount={reactions[current.id]||0} onReact={()=>setReactions(r=>({...r,[current.id]:(r[current.id]||0)+1}))}
-      addReview={(stars:number,text:string)=>{setReviews(r=>[{id:'r'+Date.now(),appId:current.id,user:user||'Guest',stars,text,date:'Aaje'},...r]);notify('Review mukai gayo ⭐')}}
-      addBug={(title:string,detail:string,severity:string)=>{setBugs(b=>[{id:'b'+Date.now(),appId:current.id,title,detail,severity,status:'Open',date:'Aaje'},...b]);notify('Bug report moklai gayo 🐛')}}/>}
+    {(view==='apps'||view==='search')&&<>
+      <div className="relative rise">
+        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-white/40"/>
+        <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Apps, games, AI tools shodho…" autoFocus={view==='search'}
+          className="w-full glass rounded-full py-3.5 pl-12 pr-11 font-semibold placeholder:text-white/35"/>
+        {query&&<button aria-label="clear" onClick={()=>setQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/10 grid place-items-center pop"><X className="w-4 h-4"/></button>}
+      </div>
+      {view==='search'&&!query&&<div className="mt-5 rise"><p className="font-black mb-3">Popular searches</p>
+        <div className="flex flex-wrap gap-2">{['AI','Game','Music','8D','Video','Tools','Survival','Photo'].map(s=>
+          <button key={s} onClick={()=>setQuery(s)} className="glass px-4 py-2 rounded-full font-bold text-sm spring-fast active:scale-90">{s}</button>)}</div></div>}
+      <div className="mt-4"><LiquidTabs items={CATEGORIES} active={cat} setActive={setCat}/></div>
+      <div className="mt-3"><LiquidTabs items={['Popular','Newest','Top Rated']} active={sort} setActive={setSort}/></div>
+      <h3 className="font-black text-lg mt-6 mb-3 flex items-center gap-2"><Zap className="w-5 h-5 text-[#2EE59D] shrink-0"/>
+        <span className="truncate">{cat==='All'?'Badha Apps':cat}</span><span className="text-white/35 text-sm font-bold">({sortedApps.length})</span></h3>
+      {loading?<div className="grid sm:grid-cols-2 gap-3">{[1,2,3,4].map(i=><div key={i} className="skeleton rounded-[26px] h-32"/>)}</div>
+      :sortedApps.length===0?<div className="text-center py-16 rise"><p className="text-5xl">🔍</p><p className="font-black mt-3">Kai malyu nahi</p><p className="text-white/45 text-sm">Biju naam try karo</p></div>
+      :<div className="grid sm:grid-cols-2 gap-3">{sortedApps.map((a,i)=><AppCard key={a.id} app={a} i={i} saved={saved.includes(a.id)} onSave={()=>toggleSave(a.id)} onOpen={()=>openApp(a)}/>)}</div>}
+    </>}
 
-    {view==='upload'&&<UploadForm user={user} goLogin={()=>go('login')} notify={notify}
-      onSubmit={(a:AppItem)=>{setApps(x=>[a,...x]);notify('App admin approval ma gayo ✓');go('home')}}/>}
+    {view==='categories'&&<div className="pt-2 rise">
+      <h2 className="font-black text-xl">Categories</h2>
+      <div className="grid grid-cols-2 gap-3 mt-4">
+        {CATEGORIES.map(c=>{const Icon=CAT_ICONS[c]||LayoutGrid;return <button key={c} onClick={()=>{setCat(c);go('apps')}}
+          className="glass rounded-[26px] p-5 text-left spring-fast active:scale-95 rise">
+          <span className="w-12 h-12 rounded-2xl bg-[#2EE59D]/15 grid place-items-center"><Icon className="w-6 h-6 text-[#2EE59D]"/></span>
+          <p className="font-black mt-3">{c}</p><p className="text-white/45 text-xs font-bold">{catCount(c)} apps</p></button>})}
+      </div>
+    </div>}
 
-    {view==='profile'&&<div className="pt-4 rise">
+    {view==='menu'&&<MenuView user={user} isAdmin={isAdmin} savedCount={saved.length} go={go} notify={notify}
+      pending={apps.filter(a=>a.status==='pending').length}
+      onLogout={()=>setConfirm({title:'Logout karvu chhe?',sub:'Fari login kari shakso game tyare.',label:'Logout',danger:true,fn:logout})}/>}
+
+    {view==='detail'&&current&&<Detail app={apps.find(a=>a.id===current.id)||current}
+      reviews={reviews.filter(r=>r.appId===current.id)} bugs={bugs.filter(b=>b.appId===current.id)}
+      more={approved.filter(a=>a.developer===current.developer&&a.id!==current.id)}
+      saved={saved.includes(current.id)} onSave={()=>toggleSave(current.id)} back={()=>go('home')} openApp={openApp}
+      downloading={downloading} onDownload={()=>setConfirm({title:`${current.name} download karvu?`,sub:`${current.size} · v${current.version} · ${current.developer}`,label:'Download',fn:()=>doDownload(current)})}
+      notify={notify} setConfirm={setConfirm}
+      reactionCount={reactions[current.id]||0}
+      onReact={async(e:string)=>{setReactions(r=>({...r,[current.id]:(r[current.id]||0)+1}));
+        if(sb&&isUuid(current.id)) await sb.from('reactions').insert({app_id:current.id,user_id:userId,emoji:e});}}
+      addReview={async(stars:number,text:string)=>{
+        if(sb&&isUuid(current.id)){ if(!userId){notify('Review mate login karo');go('login');return;}
+          const {error}=await sb.from('reviews').upsert({app_id:current.id,user_id:userId,user_name:user||'User',stars,text},{onConflict:'app_id,user_id'});
+          if(error){notify(error.message);return;} loadRemote(); }
+        else setReviews(r=>[{id:'r'+Date.now(),appId:current.id,user:user||'Guest',stars,text,date:'Aaje'},...r]);
+        notify('Review mukai gayo ⭐');}}
+      addBug={async(title:string,detail:string,severity:string)=>{
+        if(sb&&isUuid(current.id)){ const {error}=await sb.from('bug_reports').insert({app_id:current.id,user_id:userId,title,detail,severity});
+          if(error){notify(error.message);return;} loadRemote(); }
+        else setBugs(b=>[{id:'b'+Date.now(),appId:current.id,title,detail,severity,status:'Open',date:'Aaje'},...b]);
+        notify('Bug report moklai gayo 🐛');}}/>}
+
+    {view==='upload'&&<UploadForm user={user} userId={userId} goLogin={()=>go('login')} notify={notify}
+      onDone={async(a:AppItem)=>{ if(sb) await loadRemote(); else setApps(x=>[a,...x]);
+        notify('App admin approval ma gayo ✓'); go('profile'); }}/>}
+
+    {(view==='profile'||view==='saved')&&<div className="pt-4 rise">
       <div className="glass rounded-[32px] p-6 text-center">
         <span className="w-20 h-20 rounded-full bg-[#2EE59D] text-black font-black text-3xl grid place-items-center mx-auto glow">{(user||'G')[0]}</span>
-        <h2 className="font-black text-xl mt-3">{user||'Guest'}</h2>
-        <p className="text-white/45 text-sm">{user?'Developer · Surat, Gujarat':'Login karo tamara apps mate'}</p>
-        {!user&&<button onClick={()=>go('login')} className="mt-4 bg-[#2EE59D] text-black font-black px-6 py-3 rounded-full spring-fast active:scale-95">Login</button>}
-        {user&&<button onClick={()=>setConfirm({title:'Logout karvu chhe?',sub:'Fari login kari shakso game tyare.',label:'Logout',danger:true,fn:()=>{setUser(null);store.set('user',null);notify('Logout thai gayu')}})}
-          className="mt-4 glass px-6 py-3 rounded-full font-bold spring-fast active:scale-95">Logout</button>}
+        <h2 className="font-black text-xl mt-3">{user||'Guest'}{isAdmin&&<span className="ml-2 text-xs bg-[#2EE59D] text-black px-2 py-1 rounded-full align-middle">ADMIN</span>}</h2>
+        <p className="text-white/45 text-sm">{user?'Developer':'Login karo tamara apps mate'}</p>
+        <div className="grid grid-cols-4 gap-2 mt-5 text-center">
+          {[[apps.filter(a=>a.ownerId===userId||a.developer===user).length,'Submitted'],
+            [apps.filter(a=>(a.ownerId===userId||a.developer===user)&&a.status==='approved').length,'Published'],
+            [fmtCount(apps.filter(a=>a.ownerId===userId||a.developer===user).reduce((s,a)=>s+(a.downloadsCount||0),0)),'Downloads'],
+            [apps.filter(a=>(a.ownerId===userId||a.developer===user)&&a.status==='pending').length,'Pending']].map(([v,l])=>
+            <div key={l as string} className="bg-white/5 rounded-2xl py-3 px-1"><p className="font-black">{v}</p><p className="text-white/40 text-[10px] font-bold truncate">{l}</p></div>)}
+        </div>
+        <div className="flex gap-3 mt-5">
+          <button onClick={()=>go('upload')} className="flex-1 bg-[#2EE59D] text-black font-black py-3.5 rounded-full spring-fast active:scale-95 flex items-center justify-center gap-2"><Upload className="w-4 h-4"/>Submit App</button>
+          {user?<button onClick={()=>setConfirm({title:'Logout karvu chhe?',sub:'Fari login kari shakso.',label:'Logout',danger:true,fn:logout})}
+            className="glass px-5 py-3.5 rounded-full font-bold spring-fast active:scale-95 flex items-center gap-2"><LogOut className="w-4 h-4"/>Logout</button>
+          :<button onClick={()=>go('login')} className="glass px-6 py-3.5 rounded-full font-black spring-fast active:scale-95">Login</button>}
+        </div>
       </div>
       <h3 className="font-black mt-6 mb-3">Saved Apps ({saved.length})</h3>
       <div className="grid sm:grid-cols-2 gap-3">{approved.filter(a=>saved.includes(a.id)).map((a,i)=><AppCard key={a.id} app={a} i={i} saved onSave={()=>toggleSave(a.id)} onOpen={()=>openApp(a)}/>)}</div>
-      {saved.length===0&&<p className="text-white/40 text-sm">Haji kai save karyu nathi. Bookmark dabavo app par.</p>}
-      <h3 className="font-black mt-6 mb-3">Mara Uploads</h3>
-      <div className="space-y-2">{apps.filter(a=>a.developer===(user||'')).map(a=><div key={a.id} className="glass rounded-2xl p-4 flex items-center gap-3">
-        <span className="text-2xl">{a.icon}</span><span className="font-bold flex-1">{a.name}</span>
-        <span className={`text-xs font-black px-3 py-1 rounded-full ${a.status==='approved'?'bg-[#2EE59D]/20 text-[#2EE59D]':'bg-[#FBBF24]/20 text-[#FBBF24]'}`}>{a.status}</span></div>)}
-      {apps.filter(a=>a.developer===(user||'')).length===0&&<p className="text-white/40 text-sm">Haji app upload karyo nathi.</p>}</div>
+      {saved.length===0&&<p className="text-white/40 text-sm">Haji kai save karyu nathi.</p>}
+      <h3 className="font-black mt-6 mb-3">Mara Submissions</h3>
+      <div className="space-y-2">{apps.filter(a=>a.ownerId===userId||a.developer===user).map(a=><button key={a.id} onClick={()=>openApp(a)} className="w-full glass rounded-2xl p-3 flex items-center gap-3 text-left spring-fast active:scale-[.98]">
+        <AppIcon app={a} size={44}/><span className="font-bold flex-1 min-w-0 truncate">{a.name}</span>
+        <span className={`text-xs font-black px-3 py-1 rounded-full shrink-0 ${a.status==='approved'?'bg-[#2EE59D]/20 text-[#2EE59D]':'bg-[#FBBF24]/20 text-[#FBBF24]'}`}>{a.status}</span></button>)}
+      {apps.filter(a=>a.ownerId===userId||a.developer===user).length===0&&<p className="text-white/40 text-sm">Haji app submit karyo nathi.</p>}</div>
     </div>}
 
-    {view==='admin'&&<div className="pt-4 rise">
-      <h2 className="font-black text-xl flex items-center gap-2"><ShieldCheck className="text-[#2EE59D]"/> Admin Approval Queue</h2>
-      <p className="text-white/45 text-sm mt-1">Navi apps check kari ne approve karo. (Demo admin — Supabase RLS thi secure thashe)</p>
-      <div className="space-y-3 mt-5">
-        {apps.filter(a=>a.status==='pending').map(a=><div key={a.id} className="glass rounded-[26px] p-4 rise">
-          <div className="flex gap-3"><span className="text-4xl">{a.icon}</span>
-            <div className="flex-1"><p className="font-black">{a.name}</p><p className="text-white/45 text-xs">{a.developer} · {a.category} · v{a.version}</p>
-            <p className="text-white/65 text-sm mt-1">{a.tagline}</p></div></div>
-          <div className="flex gap-3 mt-4">
-            <button onClick={()=>setConfirm({title:`${a.name} reject karvu?`,sub:'Developer ne fari upload karvu padshe.',label:'Reject',danger:true,fn:()=>{setApps(x=>x.filter(y=>y.id!==a.id));notify('App reject thayo')}})}
-              className="flex-1 py-3 rounded-full glass font-bold spring-fast active:scale-95 flex items-center justify-center gap-2"><Trash2 className="w-4 h-4"/>Reject</button>
-            <button onClick={()=>{setApps(x=>x.map(y=>y.id===a.id?{...y,status:'approved'}:y));notify(`${a.name} live thai gayu 🎉`)}}
-              className="flex-1 py-3 rounded-full bg-[#2EE59D] text-black font-black spring-fast active:scale-95 flex items-center justify-center gap-2"><Check className="w-4 h-4"/>Approve</button>
-          </div></div>)}
-        {apps.every(a=>a.status!=='pending')&&<div className="text-center py-14"><p className="text-5xl">✅</p><p className="font-black mt-3">Queue khali chhe</p><p className="text-white/45 text-sm">Badhi apps approve thai gayi</p></div>}
-      </div>
-      <h3 className="font-black mt-8 mb-3">Bug Reports ({bugs.length})</h3>
-      <div className="space-y-2">{bugs.map(b=><div key={b.id} className="glass rounded-2xl p-4 flex gap-3">
-        <Bug className="w-5 h-5 text-[#FF5D73] shrink-0"/><div className="flex-1"><p className="font-bold text-sm">{b.title}</p><p className="text-white/45 text-xs">{b.detail}</p></div>
-        <span className="text-xs font-black text-[#2EE59D]">{b.status}</span></div>)}</div>
-    </div>}
+    {view==='admin'&&<AdminView apps={apps} bugs={bugs} isAdmin={isAdmin} user={user} go={go} notify={notify} setConfirm={setConfirm}
+      onApprove={async(a:AppItem)=>{ if(sb&&isUuid(a.id)){ const {error}=await sb.from('apps').update({status:'approved'}).eq('id',a.id);
+          if(error){notify('Approve fail: '+error.message);return;} loadRemote(); }
+        else setApps(x=>x.map(y=>y.id===a.id?{...y,status:'approved'}:y));
+        notify(`${a.name} live thai gayu 🎉`); }}
+      onReject={async(a:AppItem)=>{ if(sb&&isUuid(a.id)){ const {error}=await sb.from('apps').update({status:'rejected'}).eq('id',a.id);
+          if(error){notify('Reject fail: '+error.message);return;} loadRemote(); }
+        else setApps(x=>x.filter(y=>y.id!==a.id));
+        notify('App reject thayo'); }}/>}
 
-    {/* Footer / support */}
     <footer className="mt-14 glass rounded-[28px] p-5 text-center">
       <p className="font-black">AMITKODE ne support karo ⚡</p>
       <p className="text-white/45 text-xs mt-1">Instagram @amitkode.dev · YouTube @theamitkode</p>
-      <div className="flex justify-center gap-3 mt-4">
-        <a href="https://youtube.com/@oneshot_ytss?si=FCcjdiobOz5Yz4R4x" target="_blank" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><Youtube className="w-4 h-4 text-[#FF5D73]"/>YouTube</a>
-        <a href="https://www.instagram.com/amit.shingad?evlk=MXZjd3JwMjc3MmZqbw==" target="_blank" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><Instagram className="w-4 h-4 text-[#F472B6]"/>Instagram</a>
-        <a href="https://t.me/ai_to_make_master" target="_blank" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><MessageCircle className="w-4 h-4 text-[#38BDF8]"/>Telegram</a>
+      <div className="flex justify-center gap-2 mt-4 flex-wrap">
+        <a href="https://youtube.com/@oneshot_ytss?si=FCcjdiobOz5Yz4R4x" target="_blank" rel="noreferrer" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><Youtube className="w-4 h-4 text-[#FF5D73]"/>YouTube</a>
+        <a href="https://www.instagram.com/amit.shingad?evlk=MXZjd3JwMjc3MmZqbw==" target="_blank" rel="noreferrer" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><Instagram className="w-4 h-4 text-[#F472B6]"/>Instagram</a>
+        <a href="https://t.me/ai_to_make_master" target="_blank" rel="noreferrer" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><MessageCircle className="w-4 h-4 text-[#38BDF8]"/>Telegram</a>
       </div>
-      <p className="text-white/30 text-[11px] mt-4">Community App Store v1 · Demo data · Supabase-ready</p>
+      <p className="text-white/30 text-[11px] mt-4">Community App Store · {sb?'Real data · Supabase':'Demo data · Supabase key pending'} · Badha apps free</p>
     </footer>
 
-    {/* Liquid dock bottom nav */}
-    <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-strong rounded-full p-1.5 flex gap-1" style={{boxShadow:'0 22px 50px rgba(0,0,0,.65)'}}>
-      {nav.map(([v,label,Icon])=>{const active=view===v||(v==='home'&&view==='detail');
-        return <button key={v} onClick={()=>go(v)} className={`relative flex items-center gap-2 px-4 py-3 rounded-full font-black text-[13px] spring active:scale-90 ${active?'bg-[#2EE59D] text-black':'text-white/55'}`}
+    <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-strong rounded-full p-1.5 flex gap-0.5 max-w-[96vw]" style={{boxShadow:'0 22px 50px rgba(0,0,0,.65)'}}>
+      {nav.map(([v,label,Icon])=>{const active=view===v||(v==='home'&&view==='detail')||(v==='menu'&&(view==='profile'||view==='saved'||view==='admin'||view==='upload'));
+        return <button key={v} onClick={()=>go(v)} aria-label={label}
+          className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-full font-black text-[10px] spring active:scale-90 ${active?'bg-[#2EE59D] text-black':'text-white/55'}`}
           style={active?{boxShadow:'0 8px 26px rgba(46,229,157,.5)'}:{}}>
-          <Icon className="w-5 h-5"/>{active&&<span className="pop">{label}</span>}</button>})}
+          <Icon className="w-5 h-5"/><span className="leading-none">{label}</span></button>})}
     </nav>
   </div>;
 }
 
-function Detail({app,reviews,bugs,saved,onSave,back,downloading,setDownloading,notify,setConfirm,reactionCount,onReact,addReview,addBug}:any){
+function MenuRow({icon:Icon,label,sub,onClick,badge}:{icon:any,label:string,sub?:string,onClick:()=>void,badge?:string}){
+  return <button onClick={onClick} className="w-full glass rounded-[22px] p-4 flex items-center gap-3 text-left spring-fast active:scale-[.98] rise">
+    <span className="w-11 h-11 shrink-0 rounded-2xl bg-[#2EE59D]/15 grid place-items-center"><Icon className="w-5 h-5 text-[#2EE59D]"/></span>
+    <span className="flex-1 min-w-0"><span className="font-black block truncate">{label}</span>
+      {sub&&<span className="text-white/45 text-xs block truncate">{sub}</span>}</span>
+    {badge&&<span className="shrink-0 text-xs font-black bg-[#FF5D73] text-white px-2.5 py-1 rounded-full">{badge}</span>}
+    <ChevronRight className="w-5 h-5 text-white/35 shrink-0"/>
+  </button>;
+}
+function MenuView({user,isAdmin,savedCount,pending,go,notify,onLogout}:any){
+  const [showHow,setShowHow]=useState(false);
+  return <div className="pt-2 rise">
+    <h2 className="font-black text-xl">Menu</h2>
+    <div className="space-y-2.5 mt-4">
+      <MenuRow icon={User} label={user||'Login karo'} sub={user?'Developer Dashboard':'Google / Email OTP'} onClick={()=>go(user?'profile':'login')}/>
+      <MenuRow icon={Upload} label="Submit New App" sub="Tamaro app publish karo" onClick={()=>go('upload')}/>
+      <MenuRow icon={Bookmark} label="Saved Apps" sub={`${savedCount} saved`} onClick={()=>go('saved')}/>
+      <MenuRow icon={ShieldCheck} label="Admin Approval" sub={isAdmin?'Tame admin chho':'Review queue'} badge={pending?String(pending):undefined} onClick={()=>go('admin')}/>
+      <MenuRow icon={Download} label="How to Download" sub="APK install karva na 3 step" onClick={()=>setShowHow(s=>!s)}/>
+      {showHow&&<div className="glass rounded-[22px] p-5 rise space-y-2 text-sm text-white/75">
+        <p><b className="text-[#2EE59D]">1.</b> App kholo ane <b>Download</b> dabavo</p>
+        <p><b className="text-[#2EE59D]">2.</b> Phone puchhe to browser mate <b>“Install unknown apps”</b> allow karo</p>
+        <p><b className="text-[#2EE59D]">3.</b> Download thayeli APK kholi ne Install karo</p>
+      </div>}
+      <MenuRow icon={HelpCircle} label="Help & Support" sub="Telegram par message karo" onClick={()=>window.open('https://t.me/ai_to_make_master','_blank')}/>
+      <MenuRow icon={Settings} label="Settings" sub="AMOLED dark theme · Mint" onClick={()=>notify('Theme: AMOLED Black + Mint ⚡')}/>
+      <MenuRow icon={Info} label="About" sub="Community App Store by AMITKODE" onClick={()=>notify('Phone thi j badhu 📱 Surat, Gujarat')}/>
+      {user&&<MenuRow icon={LogOut} label="Logout" onClick={onLogout}/>}
+    </div>
+  </div>;
+}
+
+function AdminView({apps,bugs,isAdmin,user,go,notify,setConfirm,onApprove,onReject}:any){
+  const pending=apps.filter((a:AppItem)=>a.status==='pending');
+  return <div className="pt-2 rise">
+    <h2 className="font-black text-xl flex items-center gap-2"><ShieldCheck className="text-[#2EE59D] shrink-0"/> Admin Approval Queue</h2>
+    <p className="text-white/45 text-sm mt-1">{sb?(isAdmin?'Navi apps check kari ne approve karo.':'Fakt admin j approve kari shake. Pehla login karo, pachhi Amit ne admin banavvu padshe (schema.sql chhelle line).'):'Demo admin — Supabase key pachhi real admin login thi j chalshe.'}</p>
+    {!user&&sb&&<button onClick={()=>go('login')} className="mt-4 bg-[#2EE59D] text-black font-black px-6 py-3 rounded-full spring-fast active:scale-95">Login</button>}
+    <div className="space-y-3 mt-5">
+      {pending.map((a:AppItem)=><div key={a.id} className="glass rounded-[26px] p-4 rise">
+        <div className="flex gap-3"><AppIcon app={a} size={52}/>
+          <div className="flex-1 min-w-0"><p className="font-black truncate">{a.name}</p>
+            <p className="text-white/45 text-xs truncate">{a.developer} · {a.category} · v{a.version} · {a.size}</p>
+            <p className="text-white/65 text-sm mt-1 line-clamp-2">{a.tagline}</p>
+            {a.apkUrl&&<a href={a.apkUrl} target="_blank" rel="noreferrer" className="text-[#2EE59D] text-xs font-black">APK check karo ↗</a>}</div></div>
+        <div className="flex gap-3 mt-4">
+          <button onClick={()=>setConfirm({title:`${a.name} reject karvu?`,sub:'Developer ne fari upload karvu padshe.',label:'Reject',danger:true,fn:()=>onReject(a)})}
+            className="flex-1 py-3 rounded-full glass font-bold spring-fast active:scale-95 flex items-center justify-center gap-2"><Trash2 className="w-4 h-4"/>Reject</button>
+          <button onClick={()=>onApprove(a)}
+            className="flex-1 py-3 rounded-full bg-[#2EE59D] text-black font-black spring-fast active:scale-95 flex items-center justify-center gap-2"><Check className="w-4 h-4"/>Approve</button>
+        </div></div>)}
+      {pending.length===0&&<div className="text-center py-14"><p className="text-5xl">✅</p><p className="font-black mt-3">Queue khali chhe</p><p className="text-white/45 text-sm">Badhi apps approve thai gayi</p></div>}
+    </div>
+    <h3 className="font-black mt-8 mb-3">Bug Reports ({bugs.length})</h3>
+    <div className="space-y-2">{bugs.map((b:BugReport)=><div key={b.id} className="glass rounded-2xl p-4 flex gap-3">
+      <Bug className="w-5 h-5 text-[#FF5D73] shrink-0"/><div className="flex-1 min-w-0"><p className="font-bold text-sm truncate">{b.title}</p><p className="text-white/45 text-xs line-clamp-2">{b.detail}</p></div>
+      <span className="text-xs font-black text-[#2EE59D] shrink-0">{b.status}</span></div>)}</div>
+  </div>;
+}
+
+function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onDownload,notify,setConfirm,reactionCount,onReact,addReview,addBug}:any){
   const [stars,setStars]=useState(0); const [text,setText]=useState('');
   const [bugTitle,setBugTitle]=useState(''); const [bugDetail,setBugDetail]=useState(''); const [sev,setSev]=useState('Medium');
   const [tab,setTab]=useState('Reviews');
+  const share=async()=>{ const url=window.location.href; const data={title:app.name,text:`${app.name} — ${app.tagline}`,url};
+    try{ if(navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(url); notify('Link copy thai gayo 🔗'); } }catch{} };
+  const dist=[5,4,3,2,1].map(s=>({s,n:reviews.filter((r:Review)=>r.stars===s).length}));
   return <div className="pt-2 rise">
-    <button onClick={back} className="glass w-10 h-10 rounded-full grid place-items-center spring-fast active:scale-90"><ChevronLeft/></button>
+    <div className="flex items-center gap-2">
+      <button aria-label="back" onClick={back} className="glass w-10 h-10 rounded-full grid place-items-center spring-fast active:scale-90 shrink-0"><ChevronLeft/></button>
+      <span className="flex-1"/>
+      <button aria-label="share" onClick={share} className="glass w-10 h-10 rounded-full grid place-items-center spring-fast active:scale-90 shrink-0"><Share2 className="w-5 h-5"/></button>
+      <button aria-label="save" onClick={onSave} className="glass w-10 h-10 rounded-full grid place-items-center spring-fast active:scale-90 shrink-0">
+        <Bookmark className={`w-5 h-5 ${saved?'text-[#2EE59D]':'text-white/60'}`} fill={saved?'#2EE59D':'none'}/></button>
+    </div>
     <div className="flex gap-4 mt-4">
-      <div className="w-24 h-24 rounded-[28px] grid place-items-center text-5xl floaty shrink-0" style={{background:`linear-gradient(145deg,${app.color}40,${app.color}14)`,border:`1px solid ${app.color}66`}}>{app.icon}</div>
-      <div className="min-w-0">
-        <h2 className="font-black text-2xl leading-tight">{app.name}</h2>
-        <p className="text-[#2EE59D] font-bold text-sm flex items-center gap-1">{app.developer}{app.developer==='AMITKODE'&&<BadgeCheck className="w-4 h-4"/>}</p>
-        <p className="text-white/55 text-sm mt-1">{app.tagline}</p>
+      <div className="floaty shrink-0"><AppIcon app={app} size={96}/></div>
+      <div className="min-w-0 flex-1">
+        <h2 className="font-black text-2xl leading-tight break-words">{app.name}</h2>
+        <p className="text-[#2EE59D] font-bold text-sm flex items-center gap-1 truncate">{app.developer}
+          {app.developer==='AMITKODE'&&<><BadgeCheck className="w-4 h-4 shrink-0"/><span className="text-white/45 font-semibold">Verified Developer</span></>}</p>
+        <p className="text-white/55 text-sm mt-1 line-clamp-2">{app.tagline}</p>
         <div className="flex gap-2 mt-2 flex-wrap">{app.tags.map((t:string)=><span key={t} className="glass px-2.5 py-1 rounded-full text-[11px] font-bold">{t}</span>)}</div>
       </div>
     </div>
     <div className="grid grid-cols-4 gap-2 mt-5 text-center">
-      {[[app.rating||'New','Rating'],[app.downloads,'Downloads'],[app.size,'Size'],['v'+app.version,'Version']].map(([v,l])=>
-        <div key={l} className="glass rounded-2xl py-3"><p className="font-black">{v}</p><p className="text-white/40 text-[11px] font-bold">{l}</p></div>)}
+      {[[app.rating||'New','Rating'],[app.downloads,'Downloads'],[app.size||'—','Size'],['v'+app.version,'Version']].map(([v,l])=>
+        <div key={l as string} className="glass rounded-2xl py-3 px-1 min-w-0"><p className="font-black truncate">{v}</p><p className="text-white/40 text-[11px] font-bold truncate">{l}</p></div>)}
     </div>
     <div className="flex gap-3 mt-5">
-      <button onClick={()=>setConfirm({title:`${app.name} download karvu?`,sub:`${app.size} · v${app.version} · ${app.developer}`,label:'Download',fn:()=>setDownloading(app)})}
-        className="flex-1 bg-[#2EE59D] text-black font-black py-4 rounded-full flex items-center justify-center gap-2 spring-fast active:scale-95 glow">
-        <Download className="w-5 h-5"/>Download</button>
+      <button onClick={onDownload} className="flex-1 min-w-0 bg-[#2EE59D] text-black font-black py-4 rounded-full flex items-center justify-center gap-2 spring-fast active:scale-95 glow">
+        <Download className="w-5 h-5 shrink-0"/>Download APK</button>
       <MagneticSave saved={saved} onToggle={onSave}/>
     </div>
     {downloading?.id===app.id&&<div className="mt-4"><LiveDownload app={app} onDone={()=>notify(`${app.name} ready ✓`)}/></div>}
 
-    <div className="flex gap-2 mt-6 overflow-x-auto no-scrollbar">
-      {app.screenshots.map((s:string,i:number)=><div key={s} className="shrink-0 w-36 h-56 rounded-[24px] grid place-items-center text-center p-3 rise"
-        style={{background:`linear-gradient(160deg,${app.color}30,#0a0a0a)`,border:`1px solid ${app.color}44`,animationDelay:i*90+'ms'}}>
-        <div><p className="text-4xl">{app.icon}</p><p className="font-black text-sm mt-2">{s}</p></div></div>)}
+    <div className="flex gap-2 mt-6 overflow-x-auto no-scrollbar pb-1">
+      {(app.screenshotUrls&&app.screenshotUrls.length?app.screenshotUrls:app.screenshots).map((s:string,i:number)=>
+        app.screenshotUrls&&app.screenshotUrls.length
+        ? <img key={s} src={s} alt="screenshot" className="shrink-0 w-36 h-56 object-cover rounded-[24px] rise" style={{animationDelay:i*90+'ms'}}/>
+        : <div key={s} className="shrink-0 w-36 h-56 rounded-[24px] grid place-items-center text-center p-3 rise"
+            style={{background:`linear-gradient(160deg,${app.color}30,#0a0a0a)`,border:`1px solid ${app.color}44`,animationDelay:i*90+'ms'}}>
+            <div><p className="text-4xl">{app.icon}</p><p className="font-black text-sm mt-2">{s}</p></div></div>)}
     </div>
-    <p className="text-white/70 leading-relaxed mt-5">{app.description}</p>
-    <p className="text-white/35 text-xs mt-2">Updated {app.updated} · {app.ratings} ratings</p>
+    <h3 className="font-black mt-6">About</h3>
+    <p className="text-white/70 leading-relaxed mt-1">{app.description}</p>
+    <h3 className="font-black mt-5">What&apos;s New</h3>
+    <p className="text-white/60 text-sm mt-1">Version {app.version} · Updated {app.updated||'—'}</p>
+    <h3 className="font-black mt-5 mb-2">App Info</h3>
+    <div className="glass rounded-[22px] divide-y divide-white/5">
+      {[['Version',app.version],['Size',app.size||'—'],['Category',app.category],['Updated',app.updated||'—'],['Downloads',app.downloads],['Package',app.packageName||'—'],['Developer',app.developer]].map(([k,v])=>
+        <div key={k} className="flex gap-3 px-4 py-3 text-sm"><span className="text-white/45 font-bold w-24 shrink-0">{k}</span><span className="font-semibold min-w-0 break-words">{v}</span></div>)}
+    </div>
 
     <div className="mt-7 text-center">
       <p className="font-black mb-3">Reaction aapo {reactionCount>0&&<span className="text-[#2EE59D]">· {reactionCount}</span>}</p>
-      <ReactionDock onReact={e=>{onReact();notify(`${e} reaction moklai`)}}/>
+      <ReactionDock onReact={(e:string)=>{onReact(e);notify(`${e} reaction moklai`)}}/>
     </div>
 
     <div className="mt-8"><LiquidTabs items={['Reviews','Bug Report']} active={tab} setActive={setTab}/></div>
     {tab==='Reviews'?<div className="mt-5 rise">
       <div className="glass rounded-[26px] p-5">
-        <p className="font-black mb-2">Tamaro rating</p>
+        <div className="flex items-center gap-5 flex-wrap">
+          <div className="text-center"><p className="font-black text-4xl">{app.rating||'0.0'}</p><p className="text-white/45 text-xs font-bold">{reviews.length} reviews</p></div>
+          <div className="flex-1 min-w-[160px] space-y-1.5">{dist.map(({s,n})=><div key={s} className="flex items-center gap-2 text-xs font-bold">
+            <span className="w-3">{s}</span><span className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
+              <span className="block h-full bg-[#FFC24D] rounded-full spring" style={{width:(reviews.length?n/reviews.length*100:0)+'%'}}/></span>
+            <span className="text-white/40 w-6 text-right">{n}</span></div>)}</div>
+        </div>
+        <p className="font-black mt-5 mb-2">Rate this app</p>
         <LiquidRating value={stars} onRate={setStars}/>
         <div className="flex gap-2 mt-4">
           <input value={text} onChange={e=>setText(e.target.value)} placeholder="Review lakho…"
             className="flex-1 glass rounded-full px-4 py-3 font-semibold placeholder:text-white/35 min-w-0"/>
-          <button disabled={!stars||!text.trim()} onClick={()=>{addReview(stars,text.trim());setText('');setStars(0)}}
+          <button aria-label="send review" disabled={!stars||!text.trim()} onClick={()=>{addReview(stars,text.trim());setText('');setStars(0)}}
             className="w-12 h-12 rounded-full bg-[#2EE59D] text-black grid place-items-center spring-fast active:scale-90 disabled:opacity-30 shrink-0"><Send className="w-5 h-5"/></button>
         </div></div>
       <div className="space-y-3 mt-4">{reviews.map((r:Review,i:number)=><div key={r.id} className="glass rounded-[24px] p-4 rise" style={{animationDelay:i*60+'ms'}}>
-        <div className="flex items-center gap-3"><span className="w-9 h-9 rounded-full bg-white/10 grid place-items-center font-black">{r.user[0]}</span>
-          <span className="font-bold flex-1">{r.user}</span><span className="text-white/35 text-xs">{r.date}</span></div>
+        <div className="flex items-center gap-3"><span className="w-9 h-9 shrink-0 rounded-full bg-white/10 grid place-items-center font-black">{r.user[0]}</span>
+          <span className="font-bold flex-1 min-w-0 truncate">{r.user}</span><span className="text-white/35 text-xs shrink-0">{r.date}</span></div>
         <p className="text-[#FFC24D] mt-2">{'★'.repeat(r.stars)}<span className="text-white/20">{'★'.repeat(5-r.stars)}</span></p>
-        <p className="text-white/70 text-sm mt-1">{r.text}</p></div>)}
+        <p className="text-white/70 text-sm mt-1 break-words">{r.text}</p></div>)}
         {reviews.length===0&&<p className="text-white/40 text-sm">Pehlo review tame aapo!</p>}</div>
     </div>:<div className="mt-5 rise">
       <div className="glass rounded-[26px] p-5 space-y-3">
-        <p className="font-black flex items-center gap-2"><Bug className="text-[#FF5D73]"/> Bug report karo</p>
+        <p className="font-black flex items-center gap-2"><Bug className="text-[#FF5D73] shrink-0"/> Bug report karo</p>
         <input value={bugTitle} onChange={e=>setBugTitle(e.target.value)} placeholder="Bug nu title" className="w-full glass rounded-2xl px-4 py-3.5 font-semibold placeholder:text-white/35"/>
         <textarea value={bugDetail} onChange={e=>setBugDetail(e.target.value)} placeholder="Shu thayu? Kyare thayu?" rows={3} className="w-full glass rounded-2xl px-4 py-3.5 font-semibold placeholder:text-white/35"/>
         <LiquidTabs items={['Low','Medium','High']} active={sev} setActive={setSev}/>
@@ -397,33 +657,71 @@ function Detail({app,reviews,bugs,saved,onSave,back,downloading,setDownloading,n
           className="w-full bg-[#FF5D73] text-white font-black py-4 rounded-full spring-fast active:scale-95 disabled:opacity-30">Report Moklo</button>
       </div>
       <div className="space-y-2 mt-4">{bugs.map((b:BugReport)=><div key={b.id} className="glass rounded-2xl p-4 flex gap-3">
-        <Bug className="w-5 h-5 text-[#FF5D73] shrink-0"/><div className="flex-1"><p className="font-bold text-sm">{b.title}</p><p className="text-white/45 text-xs">{b.detail}</p></div>
-        <span className="text-xs font-black text-[#2EE59D]">{b.status}</span></div>)}</div>
+        <Bug className="w-5 h-5 text-[#FF5D73] shrink-0"/><div className="flex-1 min-w-0"><p className="font-bold text-sm truncate">{b.title}</p><p className="text-white/45 text-xs line-clamp-2">{b.detail}</p></div>
+        <span className="text-xs font-black text-[#2EE59D] shrink-0">{b.status}</span></div>)}</div>
     </div>}
+    {more.length>0&&<><h3 className="font-black mt-8 mb-3">More by {app.developer}</h3>
+      <div className="space-y-2.5">{more.map((a:AppItem)=><AppRow key={a.id} app={a} onOpen={()=>openApp(a)}/>)}</div></>}
   </div>;
 }
 
-function UploadForm({user,goLogin,notify,onSubmit}:any){
-  const [f,setF]=useState({name:'',tagline:'',description:'',category:'Tools',icon:'📱',apkUrl:'',version:'1.0',size:'5 MB'});
-  const [progress,setProgress]=useState(-1);
+function UploadForm({user,userId,goLogin,notify,onDone}:any){
+  const [f,setF]=useState({name:'',tagline:'',description:'',category:'Tools',icon:'📱',apkUrl:'',version:'1.0',size:'',packageName:'',developer:''});
+  const [apkFile,setApkFile]=useState<File|null>(null);
+  const [iconFile,setIconFile]=useState<File|null>(null);
+  const [shotFiles,setShotFiles]=useState<File[]>([]);
+  const [progress,setProgress]=useState(-1); const [busy,setBusy]=useState(false);
   const set=(k:string,v:string)=>setF(x=>({...x,[k]:v}));
-  const submit=()=>{ if(!f.name.trim()||!f.tagline.trim()){notify('Naam ane tagline jaruri chhe');return}
-    setProgress(0);
-    const iv=setInterval(()=>setProgress(p=>{ if(p>=100){clearInterval(iv);
-      onSubmit({id:'app-'+Date.now(),name:f.name.trim(),developer:user||'Guest Dev',category:f.category,tagline:f.tagline.trim(),
-        description:f.description.trim()||f.tagline.trim(),icon:f.icon||'📱',color:'#2EE59D',rating:0,ratings:0,downloads:'0',
-        size:f.size,version:f.version,updated:'Aaje',tags:[f.category],apkUrl:f.apkUrl||undefined,status:'pending',screenshots:['Preview']});
-      return 100} return p+Math.random()*16+6 }),180); };
+  const uploadTo=async(bucket:string,file:File)=>{
+    const path=`${userId}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g,'_')}`;
+    const {error}=await sb!.storage.from(bucket).upload(path,file,{upsert:false});
+    if(error) throw error;
+    return sb!.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+  };
+  const submit=async()=>{
+    if(!f.name.trim()||!f.tagline.trim()){notify('Naam ane tagline jaruri chhe');return}
+    if(sb&&!apkFile&&!f.apkUrl.trim()){notify('APK file ke download link aapo');return}
+    setBusy(true); setProgress(8);
+    try{
+      if(sb&&userId){
+        let apkUrl=f.apkUrl.trim(), iconUrl='', shotUrls:string[]=[];
+        if(apkFile){ apkUrl=await uploadTo('apks',apkFile); setProgress(45); }
+        if(iconFile){ iconUrl=await uploadTo('icons',iconFile); setProgress(65); }
+        for(const s of shotFiles.slice(0,6)) shotUrls.push(await uploadTo('screenshots',s));
+        setProgress(82);
+        const size=f.size||(apkFile?(apkFile.size/1048576).toFixed(1)+' MB':'Web');
+        const {error}=await sb.from('apps').insert({
+          owner_id:userId,name:f.name.trim(),developer:f.developer.trim()||user||'Developer',
+          category:f.category,tagline:f.tagline.trim(),description:f.description.trim()||f.tagline.trim(),
+          icon:f.icon||'📱',icon_url:iconUrl,color:'#2EE59D',version:f.version||'1.0',size,
+          package_name:f.packageName.trim(),apk_url:apkUrl,tags:[f.category],status:'pending',
+          screenshots:['Preview'],screenshot_urls:shotUrls});
+        if(error) throw error;
+        setProgress(100); onDone(null);
+      }else{
+        const iv=setInterval(()=>setProgress(p=>{ if(p>=100){clearInterval(iv);
+          onDone({id:'app-'+Date.now(),name:f.name.trim(),developer:f.developer.trim()||user||'Guest Dev',category:f.category,
+            tagline:f.tagline.trim(),description:f.description.trim()||f.tagline.trim(),icon:f.icon||'📱',color:'#2EE59D',
+            rating:0,ratings:0,downloads:'0',downloadsCount:0,size:f.size||'5 MB',version:f.version,updated:'Aaje',
+            tags:[f.category],apkUrl:f.apkUrl||undefined,status:'pending',screenshots:['Preview']});
+          return 100} return p+18 }),200);
+      }
+    }catch(e:any){ notify('Upload fail: '+(e?.message||'unknown')); setProgress(-1); }
+    setBusy(false);
+  };
   if(!user) return <div className="text-center pt-16 rise"><p className="text-6xl">🚀</p>
-    <h2 className="font-black text-xl mt-4">App upload karva login karo</h2>
+    <h2 className="font-black text-xl mt-4">App publish karva login karo</h2>
+    <p className="text-white/45 text-sm mt-1">Developer profile pachhi app submit thashe, review pachhi live.</p>
     <button onClick={goLogin} className="mt-5 bg-[#2EE59D] text-black font-black px-7 py-3.5 rounded-full spring-fast active:scale-95">Login</button></div>;
-  const input="w-full glass rounded-2xl px-4 py-3.5 font-semibold placeholder:text-white/35";
-  return <div className="pt-4 rise max-w-lg mx-auto">
-    <h2 className="font-black text-xl">Navo App Upload 🚀</h2>
-    <p className="text-white/45 text-sm mt-1">Admin approval pachhi badha ne dekhashe.</p>
+  const input="w-full glass rounded-2xl px-4 py-3.5 font-semibold placeholder:text-white/35 min-w-0";
+  const fileBtn="glass rounded-2xl px-4 py-3.5 font-bold text-sm flex items-center gap-2 cursor-pointer spring-fast active:scale-[.98] min-w-0";
+  return <div className="pt-2 rise max-w-lg mx-auto">
+    <h2 className="font-black text-xl">Submit New App 🚀</h2>
+    <p className="text-white/45 text-sm mt-1">Manual review pachhi publish thashe, Play Store ni jem — mota bhaage 24 kalaak ma.</p>
     <div className="space-y-3 mt-5">
+      <input value={f.developer} onChange={e=>set('developer',e.target.value)} placeholder={`Developer naam (${user})`} className={input}/>
       <div className="flex gap-3">
-        <input value={f.icon} onChange={e=>set('icon',e.target.value)} maxLength={2} className="w-20 glass rounded-2xl text-center text-3xl py-2"/>
+        <input value={f.icon} onChange={e=>set('icon',e.target.value)} maxLength={2} aria-label="icon emoji" className="w-[72px] shrink-0 glass rounded-2xl text-center text-3xl py-2"/>
         <input value={f.name} onChange={e=>set('name',e.target.value)} placeholder="App nu naam *" className={input}/>
       </div>
       <input value={f.tagline} onChange={e=>set('tagline',e.target.value)} placeholder="Ek line ma tagline *" className={input}/>
@@ -431,16 +729,29 @@ function UploadForm({user,goLogin,notify,onSubmit}:any){
       <LiquidTabs items={CATEGORIES.slice(1)} active={f.category} setActive={s=>set('category',s)}/>
       <div className="flex gap-3">
         <input value={f.version} onChange={e=>set('version',e.target.value)} placeholder="Version" className={input}/>
-        <input value={f.size} onChange={e=>set('size',e.target.value)} placeholder="Size" className={input}/>
+        <input value={f.size} onChange={e=>set('size',e.target.value)} placeholder="Size (auto)" className={input}/>
       </div>
-      <input value={f.apkUrl} onChange={e=>set('apkUrl',e.target.value)} placeholder="APK / download link (https://…)" className={input}/>
+      <input value={f.packageName} onChange={e=>set('packageName',e.target.value)} placeholder="Package name (com.example.app)" className={input}/>
+      <label className={fileBtn}><Upload className="w-5 h-5 text-[#2EE59D] shrink-0"/>
+        <span className="truncate">{apkFile?apkFile.name:'APK file pasand karo'}</span>
+        <input type="file" accept=".apk,application/vnd.android.package-archive" className="hidden" onChange={e=>setApkFile(e.target.files?.[0]||null)}/></label>
+      <div className="flex gap-3">
+        <label className={fileBtn+' flex-1'}><Sparkles className="w-5 h-5 text-[#2EE59D] shrink-0"/>
+          <span className="truncate">{iconFile?iconFile.name:'Icon image'}</span>
+          <input type="file" accept="image/*" className="hidden" onChange={e=>setIconFile(e.target.files?.[0]||null)}/></label>
+        <label className={fileBtn+' flex-1'}><LayoutGrid className="w-5 h-5 text-[#2EE59D] shrink-0"/>
+          <span className="truncate">{shotFiles.length?`${shotFiles.length} screenshots`:'Screenshots'}</span>
+          <input type="file" accept="image/*" multiple className="hidden" onChange={e=>setShotFiles(Array.from(e.target.files||[]))}/></label>
+      </div>
+      <input value={f.apkUrl} onChange={e=>set('apkUrl',e.target.value)} placeholder="Ke APK / download link (https://…)" className={input}/>
       {progress>=0&&<div className="glass rounded-[24px] p-4 rise">
         <div className="flex justify-between font-black text-sm"><span>{progress>=100?'Upload thai gayu ✓':'Uploading…'}</span><span className="text-[#2EE59D]">{Math.min(100,Math.floor(progress))}%</span></div>
         <div className="h-3 rounded-full bg-white/10 mt-3 overflow-hidden"><div className="h-full rounded-full spring" style={{width:Math.min(100,progress)+'%',background:'linear-gradient(90deg,#1DB87A,#2EE59D,#7CFFC4)',boxShadow:'0 0 16px rgba(46,229,157,.8)'}}/></div>
       </div>}
-      <button onClick={submit} disabled={progress>=0&&progress<100}
+      <button onClick={submit} disabled={busy}
         className="w-full bg-[#2EE59D] text-black font-black py-4 rounded-full spring-fast active:scale-95 glow disabled:opacity-40 flex items-center justify-center gap-2">
         <Upload className="w-5 h-5"/>Approval Mate Moklo</button>
+      <p className="text-white/35 text-xs text-center">Free chhe · APK Supabase Storage ma save thashe</p>
     </div>
   </div>;
 }
