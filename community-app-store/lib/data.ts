@@ -9,7 +9,7 @@ export type AppItem = {
   packageName?: string; ownerId?: string; createdAt?: string;
   status: 'approved' | 'pending' | 'rejected' | 'suspended'; screenshots: string[];
   versionCode?: number; minSdk?: number; permissions?: string[]; highRisk?: string[];
-  apkSha256?: string; certSha256?: string; scanStatus?: string; apkBucket?: string;
+  apkSha256?: string; certSha256?: string; scanStatus?: string; apkBucket?: string; featured?: boolean;
 };
 export const fmtCount = (n?: number) =>
   n == null ? '0' : n >= 100000 ? (n / 100000).toFixed(1) + 'L'

@@ -20,7 +20,7 @@ function mapApp(r:any):AppItem{ return {
   createdAt:r.created_at, tags:r.tags||[], apkUrl:r.apk_url||undefined, apkPath:r.apk_path||undefined, ownerId:r.owner_id||undefined,
   status:r.status, versionCode:r.version_code||undefined, minSdk:r.min_sdk||undefined,
   permissions:r.permissions||[], highRisk:r.high_risk||[], apkSha256:r.apk_sha256||undefined,
-  certSha256:r.cert_sha256||undefined, scanStatus:r.scan_status||undefined, apkBucket:r.apk_bucket||'apks',
+  certSha256:r.cert_sha256||undefined, scanStatus:r.scan_status||undefined, apkBucket:r.apk_bucket||'apks', featured:Boolean(r.featured),
   screenshots:(r.screenshots&&r.screenshots.length)?r.screenshots:['Preview'],
   screenshotUrls:r.screenshot_urls||[] }; }
 const mapReview=(r:any):Review=>({id:r.id,appId:r.app_id,user:r.user_name||'Guest',stars:r.stars,text:r.text,
@@ -251,6 +251,8 @@ export default function Page(){
   const [user,setUser]=useState<string|null>(null);
   const [userId,setUserId]=useState<string|null>(null);
   const [isAdmin,setIsAdmin]=useState(false);
+  const [isBanned,setIsBanned]=useState(false);
+  const [platform,setPlatform]=useState<{maintenance:boolean,uploads:boolean}>({maintenance:false,uploads:true});
   const [cat,setCat]=useState('All'); const [query,setQuery]=useState(''); const [sort,setSort]=useState('Popular');
   const [current,setCurrent]=useState<AppItem|null>(null);
   const [island,setIsland]=useState<string|null>(null);
@@ -268,6 +270,8 @@ export default function Page(){
     if(!sb) return;
     const {data:{session}}=await sb.auth.getSession();
     if(!session){ setApps([]); setReviews([]); setBugs([]); setLoading(false); return; }
+    sb.from('platform_settings').select('*').eq('id',1).maybeSingle()
+      .then(({data})=>{ if(data) setPlatform({maintenance:Boolean(data.maintenance_mode),uploads:data.uploads_enabled!==false}); });
     const [a,r,b]=await Promise.all([
       sb.from('apps').select('*').order('created_at',{ascending:false}),
       sb.from('reviews').select('*').order('created_at',{ascending:false}).limit(200),
@@ -286,11 +290,11 @@ export default function Page(){
     const applySession=async(session:any)=>{
       const u=session?.user;
       setAuthChecked(true);
-      if(!u){ setUser(null); setUserId(null); setIsAdmin(false); setApps([]); setReviews([]); setBugs([]); setSaved([]); setLoading(false); return; }
+      if(!u){ setUser(null); setUserId(null); setIsAdmin(false); setIsBanned(false); setApps([]); setReviews([]); setBugs([]); setSaved([]); setLoading(false); return; }
       setUserId(u.id);
       setUser(u.user_metadata?.full_name||u.user_metadata?.name||(u.email||'User').split('@')[0]);
       const {data:prof}=await sb.from('profiles').select('*').eq('id',u.id).maybeSingle();
-      if(prof){ if(prof.display_name) setUser(prof.display_name); setIsAdmin(Boolean(prof.is_admin)); }
+      if(prof){ if(prof.display_name) setUser(prof.display_name); setIsAdmin(Boolean(prof.is_admin)); setIsBanned(Boolean(prof.is_banned)); }
       const {data:sv}=await sb.from('saved_apps').select('app_id').eq('user_id',u.id);
       if(sv) setSaved(sv.map((x:any)=>x.app_id));
       loadRemote();
@@ -317,7 +321,7 @@ export default function Page(){
   const trending=[...approved].sort((x,y)=>(y.downloadsCount||0)-(x.downloadsCount||0));
   const topRated=[...approved].sort((x,y)=>y.rating-x.rating);
   const newest=[...approved].sort((x,y)=>String(y.createdAt||'').localeCompare(String(x.createdAt||'')));
-  const featured=approved.find(a=>a.developer==='AMITKODE')||approved[0];
+  const featured=approved.find(a=>a.featured)||approved.find(a=>a.developer==='AMITKODE')||approved[0];
   const catCount=(c:string)=>c==='All'?approved.length:approved.filter(a=>a.category===c).length;
 
   const toggleSave=async(id:string)=>{
@@ -340,6 +344,12 @@ export default function Page(){
     const found=id&&apps.find(a=>a.id===id&&a.status==='approved');
     if(found){ setCurrent(found); setView('detail'); } },[apps,user]);
   const nav:[View,string,any][]=[['home','Home',Home],['apps','Apps',Compass],['search','Search',Search],['categories','Categories',LayoutGrid],['menu','Menu',Menu]];
+
+  if(user&&!isAdmin&&(isBanned||platform.maintenance)) return <div className="min-h-screen max-w-md mx-auto px-4 pt-32 text-center rise">
+    <p className="text-6xl">{isBanned?'⛔':'🛠️'}</p>
+    <h2 className="font-black text-2xl mt-4">{isBanned?'Account banned chhe':'Maintenance chalu chhe'}</h2>
+    <p className="text-white/55 text-sm mt-3">{isBanned?'Tamara account par pratibandh mukayo chhe. Prashna hoy to Telegram par sampark karo.':'Store hamna update thay chhe. Thodi vaar pachhi fari aavo.'}</p>
+    <button onClick={logout} className="mt-6 glass px-6 py-3 rounded-full font-black spring-fast active:scale-95">Logout</button></div>;
 
   return <div className="min-h-screen max-w-3xl mx-auto px-4 pb-36 relative overflow-x-clip">
     <div className="pointer-events-none fixed -top-32 -left-32 w-96 h-96 rounded-full opacity-25" style={{background:'radial-gradient(circle,#2EE59D55,transparent 65%)'}}/>
@@ -458,7 +468,8 @@ export default function Page(){
         else { notify('Bug report nahi moklayo — login check karo'); return; }
         notify('Bug report moklai gayo 🐛');}}/>}
 
-    {user&&view==='upload'&&<UploadForm user={user} userId={userId} goLogin={()=>go('login')} notify={notify}
+    {user&&view==='upload'&&!platform.uploads&&!isAdmin&&<div className="pt-16 text-center rise"><p className="text-5xl">⏸️</p><h2 className="font-black text-xl mt-3">Uploads hamna bandh chhe</h2><p className="text-white/50 text-sm mt-2">Thodi vaar pachhi fari try karo.</p></div>}
+    {user&&view==='upload'&&(platform.uploads||isAdmin)&&<UploadForm user={user} userId={userId} goLogin={()=>go('login')} notify={notify}
       onDone={async()=>{ await loadRemote();
         notify('App admin approval ma gayo ✓'); go('profile'); }}/>}
 
@@ -553,6 +564,7 @@ function MenuView({user,isAdmin,savedCount,pending,go,notify,onLogout}:any){
       <MenuRow icon={Upload} label="Submit New App" sub="Tamaro app publish karo" onClick={()=>go('upload')}/>
       <MenuRow icon={Bookmark} label="Saved Apps" sub={`${savedCount} saved`} onClick={()=>go('saved')}/>
       {isAdmin&&<MenuRow icon={ShieldCheck} label="Admin Approval" sub="Tame admin chho" badge={pending?String(pending):undefined} onClick={()=>go('admin')}/>}
+      {isAdmin&&<MenuRow icon={Settings} label="Super Admin Dashboard" sub="Overview · Users · Alerts · Settings" onClick={()=>{window.location.href='/owner-control-secure'}}/>}
       <MenuRow icon={Download} label="How to Download" sub="APK install karva na 3 step" onClick={()=>setShowHow(s=>!s)}/>
       {showHow&&<div className="glass rounded-[22px] p-5 rise space-y-2 text-sm text-white/75">
         <p><b className="text-[#2EE59D]">1.</b> App kholo ane <b>Download</b> dabavo</p>
