@@ -92,13 +92,15 @@ function LiveDownload({app,onDone}:{app:AppItem,onDone:()=>void}){
     <div className="flex items-center gap-4">
       <AppIcon app={app} size={56}/>
       <div className="flex-1 min-w-0"><p className="font-black truncate">{app.name}</p>
-        <p className="text-white/50 text-xs">{done?`Ready · ${app.size} · v${app.version}`:'Download taiyaar thay chhe…'}</p></div>
+        <p className="text-white/50 text-xs">{done?`Ready · ${app.size} · v${app.version}`:'Download link taiyaar thay chhe…'}</p></div>
       <span className={`font-black text-xl shrink-0 spring ${done?'text-[#2EE59D]':''}`}>{done?<Check className="w-7 h-7"/>:`${Math.floor(p)}%`}</span>
     </div>
     <div className="mt-4 h-3.5 rounded-full bg-white/10 overflow-hidden">
       <div className="h-full rounded-full spring" style={{width:p+'%',background:'linear-gradient(90deg,#1DB87A,#2EE59D,#7CFFC4)',boxShadow:'0 0 18px rgba(46,229,157,.8)'}}/>
     </div>
-    {done&&app.apkUrl&&<a href={app.apkUrl} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-2 bg-[#2EE59D] text-black font-black py-3.5 rounded-full spring-fast active:scale-95 pop"><Download className="w-5 h-5"/> Open / Install</a>}
+    {done&&app.apkUrl&&<a href={app.apkUrl} onClick={async e=>{ const m=app.apkUrl!.match(/\/storage\/v1\/object\/(?:public|sign)\/(apks|icons|screenshots)\/(.+)$/);
+        if(sb&&m){ e.preventDefault(); const {data}=await sb.storage.from(m[1]).createSignedUrl(decodeURIComponent(m[2]),3600);
+          window.open(data?.signedUrl||app.apkUrl,'_blank'); } }} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-2 bg-[#2EE59D] text-black font-black py-3.5 rounded-full spring-fast active:scale-95 pop"><Download className="w-5 h-5"/> Open / Install</a>}
     {done&&!app.apkUrl&&<p className="mt-3 text-white/50 text-sm">Aa app nu download link haji mukayu nathi.</p>}
   </div>;
 }
@@ -144,7 +146,7 @@ function LoginScreen({notify,onDemoLogin}:{notify:(m:string)=>void,onDemoLogin:(
   const google=async()=>{ setScan('scanning');
     if(!sb){ setTimeout(()=>{setScan('done');setTimeout(()=>onDemoLogin('Amit'),600)},1200); return; }
     const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}});
-    if(error){ setScan('idle'); notify('Google login fail: '+error.message); } };
+    if(error){ setScan('idle'); notify('Google login haji chalu nathi — Email OTP vapro 📩'); setMode('otp'); } };
   const sendOtp=async()=>{ if(!email.includes('@')){notify('Sacho email nakho');return}
     if(!sb){ setSent(true); notify('Demo mode — koi pan 6 ank nakho'); return; }
     setBusy(true); const {error}=await sb.auth.signInWithOtp({email}); setBusy(false);
@@ -182,7 +184,7 @@ function LoginScreen({notify,onDemoLogin}:{notify:(m:string)=>void,onDemoLogin:(
       :<div className="mt-6 text-center">
         <div className="flex justify-center max-w-full" style={{gap:fused?0:8}}>
           {otp.map((d,i)=><input key={i} id={'otp-'+i} value={d} inputMode="numeric" aria-label={`OTP ${i+1}`} onChange={e=>setDigit(i,e.target.value)}
-            className="w-11 h-16 sm:w-14 sm:h-20 text-center text-2xl font-black glass spring"
+            onPaste={e=>{e.preventDefault();const code=e.clipboardData.getData('text').replace(/\D/g,'').slice(0,6);if(code.length===6){setOtp(code.split(''));verify(code)}}} className="w-11 h-16 sm:w-14 sm:h-20 text-center text-2xl font-black glass spring"
             style={{borderRadius:fused?(i===0?'20px 0 0 20px':i===5?'0 20px 20px 0':'0'):'20px',borderColor:d?'#2EE59D':undefined,transform:d?'scale(1.05)':'scale(1)',background:fused?'rgba(46,229,157,.16)':undefined}}/>)}
         </div>
         <p className="mt-4 font-bold">{fused?'Verified ✓':'Email ma aavelo 6-ank no OTP nakho'}</p>
@@ -194,7 +196,8 @@ function LoginScreen({notify,onDemoLogin}:{notify:(m:string)=>void,onDemoLogin:(
 
 /* ---------- Cards & rows (no overlap: fixed icon, min-w-0 text) ---------- */
 function AppCard({app,i,onOpen,saved,onSave}:{app:AppItem,i:number,onOpen:()=>void,saved:boolean,onSave:()=>void}){
-  return <div className="glass rounded-[26px] p-4 rise spring-fast hover:-translate-y-1 active:scale-[.98] cursor-pointer"
+  return <div role="button" tabIndex={0} aria-label={app.name} onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')onOpen()}}
+    className="glass rounded-[26px] p-4 rise spring-fast hover:-translate-y-1 active:scale-[.98] cursor-pointer"
     style={{animationDelay:(i%8)*60+'ms'}} onClick={onOpen}>
     <div className="flex items-start gap-3">
       <AppIcon app={app} size={56}/>
@@ -227,7 +230,7 @@ function Rail({title,icon:Icon,apps,onOpen,onSeeAll}:{title:string,icon:any,apps
   if(!apps.length) return null;
   return <section className="mt-7">
     <div className="flex items-center gap-2 mb-3">
-      <span className="w-8 h-8 rounded-xl bg-[#2EE59D]/15 grid place-items-center shrink-0"><Icon className="w-4.5 h-4.5 text-[#2EE59D]"/></span>
+      <span className="w-8 h-8 rounded-xl bg-[#2EE59D]/15 grid place-items-center shrink-0"><Icon className="w-[18px] h-[18px] text-[#2EE59D]"/></span>
       <h3 className="font-black text-[17px] flex-1 truncate">{title}</h3>
       <button onClick={onSeeAll} className="text-[#2EE59D] text-sm font-black shrink-0 flex items-center">See all <ChevronRight className="w-4 h-4"/></button>
     </div>
@@ -237,9 +240,9 @@ function Rail({title,icon:Icon,apps,onOpen,onSeeAll}:{title:string,icon:any,apps
 
 export default function Page(){
   const [view,setView]=useState<View>('home');
-  const [apps,setApps]=useState<AppItem[]>(SEED_APPS);
-  const [reviews,setReviews]=useState<Review[]>(SEED_REVIEWS);
-  const [bugs,setBugs]=useState<BugReport[]>(SEED_BUGS);
+  const [apps,setApps]=useState<AppItem[]>(sb?[]:SEED_APPS);
+  const [reviews,setReviews]=useState<Review[]>(sb?[]:SEED_REVIEWS);
+  const [bugs,setBugs]=useState<BugReport[]>(sb?[]:SEED_BUGS);
   const [saved,setSaved]=useState<string[]>([]);
   const [user,setUser]=useState<string|null>(null);
   const [userId,setUserId]=useState<string|null>(null);
@@ -250,6 +253,8 @@ export default function Page(){
   const [confirm,setConfirm]=useState<null|{title:string,sub:string,label:string,danger?:boolean,fn:()=>void}>(null);
   const [downloading,setDownloading]=useState<AppItem|null>(null);
   const [loading,setLoading]=useState(true);
+  const [authChecked,setAuthChecked]=useState(!sb);
+  const [loadError,setLoadError]=useState(false);
   const [reactions,setReactions]=useState<Record<string,number>>({});
   const islandTimer=useRef<any>(null);
   const notify=useCallback((m:string)=>{setIsland(m);clearTimeout(islandTimer.current);islandTimer.current=setTimeout(()=>setIsland(null),3400)},[]);
@@ -257,10 +262,14 @@ export default function Page(){
 
   const loadRemote=useCallback(async()=>{
     if(!sb) return;
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session){ setApps([]); setReviews([]); setBugs([]); setLoading(false); return; }
     const [a,r,b]=await Promise.all([
       sb.from('apps').select('*').order('created_at',{ascending:false}),
       sb.from('reviews').select('*').order('created_at',{ascending:false}).limit(200),
       sb.from('bug_reports').select('*').order('created_at',{ascending:false}).limit(200)]);
+    if(a.error){ setLoadError(true); setLoading(false); return; }
+    setLoadError(false);
     if(a.data) setApps(a.data.map(mapApp));
     if(r.data) setReviews(r.data.map(mapReview));
     if(b.data) setBugs(b.data.map(mapBug));
@@ -274,7 +283,8 @@ export default function Page(){
     loadRemote();
     const applySession=async(session:any)=>{
       const u=session?.user;
-      if(!u){ setUser(null); setUserId(null); setIsAdmin(false); return; }
+      setAuthChecked(true);
+      if(!u){ setUser(null); setUserId(null); setIsAdmin(false); setApps([]); setReviews([]); setBugs([]); setSaved([]); setLoading(false); return; }
       setUserId(u.id);
       setUser(u.user_metadata?.full_name||u.user_metadata?.name||(u.email||'User').split('@')[0]);
       const {data:prof}=await sb.from('profiles').select('*').eq('id',u.id).maybeSingle();
@@ -313,13 +323,13 @@ export default function Page(){
   const catCount=(c:string)=>c==='All'?approved.length:approved.filter(a=>a.category===c).length;
 
   const toggleSave=async(id:string)=>{
+    if(sb&&!userId){ notify('Save karva login karo'); go('login'); return; }
     const has=saved.includes(id);
     setSaved(s=>has?s.filter(x=>x!==id):[...s,id]); notify(has?'Saved mathi kadhyu':'Saved ✓');
     if(sb&&userId&&isUuid(id)){ if(has) await sb.from('saved_apps').delete().eq('user_id',userId).eq('app_id',id);
       else await sb.from('saved_apps').insert({user_id:userId,app_id:id}); }
-    else if(sb&&!userId) notify('Save karva login karo');
   };
-  const openApp=(a:AppItem)=>{setCurrent(a);setDownloading(null);go('detail')};
+  const openApp=(a:AppItem)=>{setCurrent(a);setDownloading(null);try{history.replaceState(null,'','?app='+a.id)}catch{} go('detail')};
   const doDownload=async(a:AppItem)=>{
     setDownloading(a);
     if(sb&&isUuid(a.id)){ const {data}=await sb.rpc('increment_download',{p_app_id:a.id});
@@ -327,6 +337,10 @@ export default function Page(){
   };
   const logout=async()=>{ if(sb) await sb.auth.signOut(); setUser(null); setUserId(null); setIsAdmin(false); store.set('user',null); notify('Logout thai gayu'); go('home'); };
 
+  useEffect(()=>{ if(!user||!apps.length||current) return;
+    const id=new URLSearchParams(window.location.search).get('app');
+    const found=id&&apps.find(a=>a.id===id&&a.status==='approved');
+    if(found){ setCurrent(found); setView('detail'); } },[apps,user]);
   const nav:[View,string,any][]=[['home','Home',Home],['apps','Apps',Compass],['search','Search',Search],['categories','Categories',LayoutGrid],['menu','Menu',Menu]];
 
   return <div className="min-h-screen max-w-3xl mx-auto px-4 pb-36 relative overflow-x-clip">
@@ -340,14 +354,14 @@ export default function Page(){
       <div className="flex items-center gap-2">
         <img src="/logo.jpg" className="w-10 h-10 rounded-2xl glow shrink-0" alt="AMITKODE"/>
         <div className="flex-1 min-w-0">
-          <h1 className="font-black text-[15px] leading-tight tracking-tight truncate">COMMUNITY <span className="text-[#2EE59D]">APP STORE</span></h1>
-          <p className="text-white/45 text-[11px] font-semibold truncate">by AMITKODE · {sb?'Live · Supabase':'Demo mode'}</p>
+          <h1 className="font-black text-[13px] leading-tight tracking-tight">COMMUNITY<br/><span className="text-[#2EE59D]">APP STORE</span></h1>
+          <p className="text-white/45 text-[10px] font-semibold truncate">by AMITKODE · {sb?'Live · Supabase':'Demo'}</p>
         </div>
-        <button aria-label="publish" onClick={()=>go('upload')} className="w-10 h-10 shrink-0 rounded-full bg-[#2EE59D] text-black grid place-items-center spring-fast active:scale-90"><Plus className="w-5 h-5"/></button>
+        {user&&<><button aria-label="publish" onClick={()=>go('upload')} className="w-10 h-10 shrink-0 rounded-full bg-[#2EE59D] text-black grid place-items-center spring-fast active:scale-90"><Plus className="w-5 h-5"/></button>
         <button aria-label="notifications" onClick={()=>notify(apps.some(a=>a.status==='pending')?'Navi app approval ma chhe':'Badhu up to date chhe ✓')} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90 relative">
           <Bell className="w-5 h-5"/>{apps.some(a=>a.status==='pending')&&<span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#FF5D73] pop"/>}
         </button>
-        <button aria-label="admin" onClick={()=>go('admin')} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90"><ShieldCheck className="w-5 h-5"/></button>
+        {isAdmin&&<button aria-label="admin" onClick={()=>go('admin')} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90"><ShieldCheck className="w-5 h-5"/></button>}</>}
         <button onClick={()=>user?go('profile'):go('login')} className="spring-fast active:scale-90 shrink-0">
           {user?<span className="w-10 h-10 rounded-full bg-[#2EE59D] text-black font-black grid place-items-center">{user[0]}</span>
                :<span className="px-3.5 py-2.5 rounded-full bg-[#2EE59D] text-black font-black text-sm">Login</span>}
@@ -358,9 +372,14 @@ export default function Page(){
       </div>}
     </header>
 
+    {!authChecked&&<div className="pt-20 text-center rise"><div className="skeleton w-20 h-20 rounded-[24px] mx-auto"/><p className="font-black mt-4">Loading…</p></div>}
+    {authChecked&&!user&&view!=='login'&&<GuestGate goLogin={()=>go('login')}/>}
     {view==='login'&&<LoginScreen notify={notify} onDemoLogin={n=>{setUser(n);store.set('user',n);notify(`Welcome, ${n} ⚡`);go('home')}}/>}
 
-    {view==='home'&&<>
+    {user&&view==='home'&&<>
+      {loadError&&<div className="rounded-2xl px-4 py-3 mb-4 text-sm font-bold bg-[#FF5D73]/15 border border-[#FF5D73]/40 text-[#FDA4AF] flex items-center gap-3">
+        <span className="flex-1">Data load nahi thayo — internet check karo</span>
+        <button onClick={()=>{setLoading(true);loadRemote()}} className="bg-[#FF5D73] text-white px-4 py-2 rounded-full font-black shrink-0">Retry</button></div>}
       <button onClick={()=>go('search')} className="w-full glass rounded-full py-3.5 px-5 flex items-center gap-3 text-white/40 font-semibold rise spring-fast active:scale-[.99]">
         <Search className="w-5 h-5 shrink-0"/><span className="truncate">Search apps, games, tools…</span></button>
       <div className="grid grid-cols-3 gap-2 mt-4 text-center">
@@ -372,12 +391,12 @@ export default function Page(){
         <span className="text-[11px] font-black tracking-[.2em] text-[#2EE59D] flex items-center gap-1"><Sparkles className="w-3.5 h-3.5"/> FEATURED</span>
         <div className="flex items-center gap-4 mt-3">
           <div className="floaty shrink-0"><AppIcon app={featured} size={72}/></div>
-          <div className="min-w-0"><h2 className="font-black text-2xl leading-tight truncate">{featured.name}</h2>
+          <div className="min-w-0"><h2 className="font-black text-2xl leading-tight break-words">{featured.name}</h2>
           <p className="text-white/60 text-sm line-clamp-2">{featured.tagline}</p></div>
         </div>
         <span className="inline-flex items-center gap-2 mt-5 bg-[#2EE59D] text-black font-black px-5 py-2.5 rounded-full"><Download className="w-4 h-4"/> Get App</span>
       </section>}
-      <div className="mt-5"><LiquidTabs items={CATEGORIES} active={cat} setActive={c=>{setCat(c);go('apps')}}/></div>
+      <div className="mt-5"><LiquidTabs items={CATEGORIES} active={cat} setActive={c=>{setCat(c);setQuery('');go('apps')}}/></div>
       {loading?<div className="grid sm:grid-cols-2 gap-3 mt-6">{[1,2,3,4].map(i=><div key={i} className="skeleton rounded-[26px] h-32"/>)}</div>
       :<>
         <Rail title="Trending Now" icon={TrendingUp} apps={trending} onOpen={openApp} onSeeAll={()=>{setSort('Popular');go('apps')}}/>
@@ -386,7 +405,7 @@ export default function Page(){
       </>}
     </>}
 
-    {(view==='apps'||view==='search')&&<>
+    {user&&(view==='apps'||view==='search')&&<>
       <div className="relative rise">
         <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-white/40"/>
         <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Apps, games, AI tools shodho…" autoFocus={view==='search'}
@@ -401,25 +420,26 @@ export default function Page(){
       <h3 className="font-black text-lg mt-6 mb-3 flex items-center gap-2"><Zap className="w-5 h-5 text-[#2EE59D] shrink-0"/>
         <span className="truncate">{cat==='All'?'Badha Apps':cat}</span><span className="text-white/35 text-sm font-bold">({sortedApps.length})</span></h3>
       {loading?<div className="grid sm:grid-cols-2 gap-3">{[1,2,3,4].map(i=><div key={i} className="skeleton rounded-[26px] h-32"/>)}</div>
-      :sortedApps.length===0?<div className="text-center py-16 rise"><p className="text-5xl">🔍</p><p className="font-black mt-3">Kai malyu nahi</p><p className="text-white/45 text-sm">Biju naam try karo</p></div>
+      :sortedApps.length===0?<div className="text-center py-16 rise"><p className="text-5xl">🔍</p><p className="font-black mt-3">Kai malyu nahi</p><p className="text-white/45 text-sm">Biju naam try karo</p>
+        <button onClick={()=>{setQuery('');setCat('All')}} className="mt-4 bg-[#2EE59D] text-black font-black px-6 py-3 rounded-full spring-fast active:scale-95">Search Clear Karo</button></div>
       :<div className="grid sm:grid-cols-2 gap-3">{sortedApps.map((a,i)=><AppCard key={a.id} app={a} i={i} saved={saved.includes(a.id)} onSave={()=>toggleSave(a.id)} onOpen={()=>openApp(a)}/>)}</div>}
     </>}
 
-    {view==='categories'&&<div className="pt-2 rise">
+    {user&&view==='categories'&&<div className="pt-2 rise">
       <h2 className="font-black text-xl">Categories</h2>
       <div className="grid grid-cols-2 gap-3 mt-4">
-        {CATEGORIES.map(c=>{const Icon=CAT_ICONS[c]||LayoutGrid;return <button key={c} onClick={()=>{setCat(c);go('apps')}}
+        {CATEGORIES.map(c=>{const Icon=CAT_ICONS[c]||LayoutGrid;return <button key={c} onClick={()=>{setCat(c);setQuery('');go('apps')}}
           className="glass rounded-[26px] p-5 text-left spring-fast active:scale-95 rise">
           <span className="w-12 h-12 rounded-2xl bg-[#2EE59D]/15 grid place-items-center"><Icon className="w-6 h-6 text-[#2EE59D]"/></span>
           <p className="font-black mt-3">{c}</p><p className="text-white/45 text-xs font-bold">{catCount(c)} apps</p></button>})}
       </div>
     </div>}
 
-    {view==='menu'&&<MenuView user={user} isAdmin={isAdmin} savedCount={saved.length} go={go} notify={notify}
+    {user&&view==='menu'&&<MenuView user={user} isAdmin={isAdmin} savedCount={saved.length} go={go} notify={notify}
       pending={apps.filter(a=>a.status==='pending').length}
       onLogout={()=>setConfirm({title:'Logout karvu chhe?',sub:'Fari login kari shakso game tyare.',label:'Logout',danger:true,fn:logout})}/>}
 
-    {view==='detail'&&current&&<Detail app={apps.find(a=>a.id===current.id)||current}
+    {user&&view==='detail'&&current&&<Detail app={apps.find(a=>a.id===current.id)||current}
       reviews={reviews.filter(r=>r.appId===current.id)} bugs={bugs.filter(b=>b.appId===current.id)}
       more={approved.filter(a=>a.developer===current.developer&&a.id!==current.id)}
       saved={saved.includes(current.id)} onSave={()=>toggleSave(current.id)} back={()=>go('home')} openApp={openApp}
@@ -440,11 +460,11 @@ export default function Page(){
         else setBugs(b=>[{id:'b'+Date.now(),appId:current.id,title,detail,severity,status:'Open',date:'Aaje'},...b]);
         notify('Bug report moklai gayo 🐛');}}/>}
 
-    {view==='upload'&&<UploadForm user={user} userId={userId} goLogin={()=>go('login')} notify={notify}
+    {user&&view==='upload'&&<UploadForm user={user} userId={userId} goLogin={()=>go('login')} notify={notify}
       onDone={async(a:AppItem)=>{ if(sb) await loadRemote(); else setApps(x=>[a,...x]);
         notify('App admin approval ma gayo ✓'); go('profile'); }}/>}
 
-    {(view==='profile'||view==='saved')&&<div className="pt-4 rise">
+    {user&&(view==='profile'||view==='saved')&&<div className="pt-4 rise">
       <div className="glass rounded-[32px] p-6 text-center">
         <span className="w-20 h-20 rounded-full bg-[#2EE59D] text-black font-black text-3xl grid place-items-center mx-auto glow">{(user||'G')[0]}</span>
         <h2 className="font-black text-xl mt-3">{user||'Guest'}{isAdmin&&<span className="ml-2 text-xs bg-[#2EE59D] text-black px-2 py-1 rounded-full align-middle">ADMIN</span>}</h2>
@@ -473,7 +493,7 @@ export default function Page(){
       {apps.filter(a=>a.ownerId===userId||a.developer===user).length===0&&<p className="text-white/40 text-sm">Haji app submit karyo nathi.</p>}</div>
     </div>}
 
-    {view==='admin'&&<AdminView apps={apps} bugs={bugs} isAdmin={isAdmin} user={user} go={go} notify={notify} setConfirm={setConfirm}
+    {user&&view==='admin'&&<AdminView apps={apps} bugs={bugs} isAdmin={isAdmin} user={user} go={go} notify={notify} setConfirm={setConfirm}
       onApprove={async(a:AppItem)=>{ if(sb&&isUuid(a.id)){ const {error}=await sb.from('apps').update({status:'approved'}).eq('id',a.id);
           if(error){notify('Approve fail: '+error.message);return;} loadRemote(); }
         else setApps(x=>x.map(y=>y.id===a.id?{...y,status:'approved'}:y));
@@ -494,16 +514,29 @@ export default function Page(){
       <p className="text-white/30 text-[11px] mt-4">Community App Store · {sb?'Real data · Supabase':'Demo data · Supabase key pending'} · Badha apps free</p>
     </footer>
 
-    <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-strong rounded-full p-1.5 flex gap-0.5 max-w-[96vw]" style={{boxShadow:'0 22px 50px rgba(0,0,0,.65)'}}>
+    {user&&<nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-strong rounded-full p-1.5 flex gap-0.5 max-w-[96vw]" style={{boxShadow:'0 22px 50px rgba(0,0,0,.65)'}}>
       {nav.map(([v,label,Icon])=>{const active=view===v||(v==='home'&&view==='detail')||(v==='menu'&&(view==='profile'||view==='saved'||view==='admin'||view==='upload'));
         return <button key={v} onClick={()=>go(v)} aria-label={label}
           className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-full font-black text-[10px] spring active:scale-90 ${active?'bg-[#2EE59D] text-black':'text-white/55'}`}
           style={active?{boxShadow:'0 8px 26px rgba(46,229,157,.5)'}:{}}>
           <Icon className="w-5 h-5"/><span className="leading-none">{label}</span></button>})}
-    </nav>
+    </nav>}
   </div>;
 }
 
+function GuestGate({goLogin}:{goLogin:()=>void}){
+  return <div className="pt-10 pb-4 text-center rise max-w-sm mx-auto">
+    <img src="/logo.jpg" className="w-24 h-24 rounded-[28px] mx-auto glow" alt="AMITKODE"/>
+    <h2 className="font-black text-[26px] leading-tight mt-5">Apps jova mate<br/><span className="text-[#2EE59D]">login karo</span> 🔐</h2>
+    <p className="text-white/55 text-sm mt-3 leading-relaxed">Community App Store ma developers potana apps publish kare chhe, ane community download, review ane bug report kare chhe. Badhu <b className="text-white">free</b> chhe — fakt login jaruri chhe.</p>
+    <div className="grid grid-cols-3 gap-2 mt-6 text-center">
+      {[['📱','Apps'],['⬇️','Download'],['⭐','Reviews']].map(([e,l])=>
+        <div key={l} className="glass rounded-2xl py-3"><p className="text-xl">{e}</p><p className="text-white/50 text-[11px] font-bold mt-1">{l}</p></div>)}
+    </div>
+    <button onClick={goLogin} className="mt-7 w-full bg-[#2EE59D] text-black font-black py-4 rounded-full spring-fast active:scale-95 glow text-[16px]">Login Karo — Free</button>
+    <p className="text-white/40 text-xs mt-3">Email OTP thi 10 second ma login · Password joie nahi</p>
+  </div>;
+}
 function MenuRow({icon:Icon,label,sub,onClick,badge}:{icon:any,label:string,sub?:string,onClick:()=>void,badge?:string}){
   return <button onClick={onClick} className="w-full glass rounded-[22px] p-4 flex items-center gap-3 text-left spring-fast active:scale-[.98] rise">
     <span className="w-11 h-11 shrink-0 rounded-2xl bg-[#2EE59D]/15 grid place-items-center"><Icon className="w-5 h-5 text-[#2EE59D]"/></span>
@@ -549,12 +582,12 @@ function AdminView({apps,bugs,isAdmin,user,go,notify,setConfirm,onApprove,onReje
             <p className="text-white/45 text-xs truncate">{a.developer} · {a.category} · v{a.version} · {a.size}</p>
             <p className="text-white/65 text-sm mt-1 line-clamp-2">{a.tagline}</p>
             {a.apkUrl&&<a href={a.apkUrl} target="_blank" rel="noreferrer" className="text-[#2EE59D] text-xs font-black">APK check karo ↗</a>}</div></div>
-        <div className="flex gap-3 mt-4">
+        {(!sb||isAdmin)?<div className="flex gap-3 mt-4">
           <button onClick={()=>setConfirm({title:`${a.name} reject karvu?`,sub:'Developer ne fari upload karvu padshe.',label:'Reject',danger:true,fn:()=>onReject(a)})}
             className="flex-1 py-3 rounded-full glass font-bold spring-fast active:scale-95 flex items-center justify-center gap-2"><Trash2 className="w-4 h-4"/>Reject</button>
           <button onClick={()=>onApprove(a)}
             className="flex-1 py-3 rounded-full bg-[#2EE59D] text-black font-black spring-fast active:scale-95 flex items-center justify-center gap-2"><Check className="w-4 h-4"/>Approve</button>
-        </div></div>)}
+        </div>:<p className="text-white/40 text-xs font-bold mt-4">Approve/reject fakt admin kari shake.</p>}</div>)}
       {pending.length===0&&<div className="text-center py-14"><p className="text-5xl">✅</p><p className="font-black mt-3">Queue khali chhe</p><p className="text-white/45 text-sm">Badhi apps approve thai gayi</p></div>}
     </div>
     <h3 className="font-black mt-8 mb-3">Bug Reports ({bugs.length})</h3>
@@ -568,7 +601,7 @@ function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onD
   const [stars,setStars]=useState(0); const [text,setText]=useState('');
   const [bugTitle,setBugTitle]=useState(''); const [bugDetail,setBugDetail]=useState(''); const [sev,setSev]=useState('Medium');
   const [tab,setTab]=useState('Reviews');
-  const share=async()=>{ const url=window.location.href; const data={title:app.name,text:`${app.name} — ${app.tagline}`,url};
+  const share=async()=>{ const url=window.location.origin+'/?app='+app.id; const data={title:app.name,text:`${app.name} — ${app.tagline}`,url};
     try{ if(navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(url); notify('Link copy thai gayo 🔗'); } }catch{} };
   const dist=[5,4,3,2,1].map(s=>({s,n:reviews.filter((r:Review)=>r.stars===s).length}));
   return <div className="pt-2 rise">
@@ -681,6 +714,9 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
   const submit=async()=>{
     if(!f.name.trim()||!f.tagline.trim()){notify('Naam ane tagline jaruri chhe');return}
     if(sb&&!apkFile&&!f.apkUrl.trim()){notify('APK file ke download link aapo');return}
+    if(apkFile&&apkFile.size>50*1048576){notify('APK 50 MB thi moto chhe (free limit)');return}
+    if(apkFile&&!/\.apk$/i.test(apkFile.name)){notify('Fakt .apk file j chalshe');return}
+    if(f.apkUrl.trim()&&!/^https:\/\//i.test(f.apkUrl.trim())){notify('Download link https:// thi sharu thavo joie');return}
     setBusy(true); setProgress(8);
     try{
       if(sb&&userId){

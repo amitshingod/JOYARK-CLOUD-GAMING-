@@ -124,7 +124,8 @@ begin
    where id = p_app_id returning downloads_count into n;
   return coalesce(n,0);
 end; $$;
-grant execute on function public.increment_download(uuid) to anon, authenticated;
+revoke execute on function public.increment_download(uuid) from anon;
+grant execute on function public.increment_download(uuid) to authenticated;
 
 -- ---------- Keep app rating in sync with reviews ----------
 create or replace function public.sync_app_rating()
@@ -157,8 +158,10 @@ drop policy if exists "profiles own write" on public.profiles;
 create policy "profiles own write" on public.profiles for all
   using (auth.uid() = id) with check (auth.uid() = id and is_admin = coalesce((select is_admin from public.profiles where id = auth.uid()), false));
 
+-- LOGIN GATE (Amit, 25 Dec 2026): apps fakt login pachhi j dekhaay.
 drop policy if exists "apps public read approved" on public.apps;
-create policy "apps public read approved" on public.apps for select
+drop policy if exists "apps login read approved" on public.apps;
+create policy "apps login read approved" on public.apps for select to authenticated
   using (status = 'approved' or owner_id = auth.uid() or public.is_admin());
 drop policy if exists "apps owner insert" on public.apps;
 create policy "apps owner insert" on public.apps for insert to authenticated
@@ -172,15 +175,15 @@ create policy "apps owner delete" on public.apps for delete to authenticated
   using (owner_id = auth.uid() or public.is_admin());
 
 drop policy if exists "reviews read" on public.reviews;
-create policy "reviews read" on public.reviews for select using (true);
+create policy "reviews read" on public.reviews for select to authenticated using (true);
 drop policy if exists "reviews own write" on public.reviews;
 create policy "reviews own write" on public.reviews for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 drop policy if exists "bugs read" on public.bug_reports;
-create policy "bugs read" on public.bug_reports for select using (true);
+create policy "bugs read" on public.bug_reports for select to authenticated using (true);
 drop policy if exists "bugs insert" on public.bug_reports;
-create policy "bugs insert" on public.bug_reports for insert to anon, authenticated with check (true);
+create policy "bugs insert" on public.bug_reports for insert to authenticated with check (true);
 drop policy if exists "bugs owner/admin update" on public.bug_reports;
 create policy "bugs owner/admin update" on public.bug_reports for update to authenticated
   using (user_id = auth.uid() or public.is_admin() or exists(select 1 from public.apps a where a.id = app_id and a.owner_id = auth.uid()))
@@ -195,18 +198,20 @@ create policy "saved own" on public.saved_apps for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 drop policy if exists "reactions read" on public.reactions;
-create policy "reactions read" on public.reactions for select using (true);
+create policy "reactions read" on public.reactions for select to authenticated using (true);
 drop policy if exists "reactions insert" on public.reactions;
-create policy "reactions insert" on public.reactions for insert to anon, authenticated with check (true);
+create policy "reactions insert" on public.reactions for insert to authenticated with check (true);
 
--- ---------- Storage buckets (public read, authenticated upload to own folder) ----------
+-- ---------- Storage: apks PRIVATE (signed URL, login pachhi j), icons/screenshots public ----------
 insert into storage.buckets (id, name, public) values
-  ('apks','apks',true), ('icons','icons',true), ('screenshots','screenshots',true)
-on conflict (id) do update set public = true;
+  ('apks','apks',false), ('icons','icons',true), ('screenshots','screenshots',true)
+on conflict (id) do update set public = excluded.public;
 
 drop policy if exists "store files public read" on storage.objects;
-create policy "store files public read" on storage.objects for select
-  using (bucket_id in ('apks','icons','screenshots'));
+drop policy if exists "store files login read" on storage.objects;
+create policy "store files login read" on storage.objects for select
+  using ((bucket_id = 'apks' and auth.role() = 'authenticated')
+         or bucket_id in ('icons','screenshots'));
 drop policy if exists "store files own upload" on storage.objects;
 create policy "store files own upload" on storage.objects for insert to authenticated
   with check (bucket_id in ('apks','icons','screenshots')
