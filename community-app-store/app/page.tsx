@@ -588,8 +588,16 @@ export default function Page(){
     </div>}
 
     {user&&view==='admin'&&<AdminView apps={apps} bugs={bugs} isAdmin={isAdmin} user={user} go={go} notify={notify} setConfirm={setConfirm}
-      onApprove={async(a:AppItem)=>{ if(sb&&isUuid(a.id)){ const {error}=await sb.from('apps').update({status:'approved'}).eq('id',a.id);
-          if(error){notify('Approve fail: '+error.message);return;} loadRemote(); }
+      onApprove={async(a:AppItem)=>{ if(sb&&isUuid(a.id)){
+          const pkg=(a.packageName||'').trim().toLowerCase();
+          const clash=pkg?apps.find(x=>x.id!==a.id&&x.status==='approved'&&(x.packageName||'').trim().toLowerCase()===pkg):null;
+          if(clash){ const {error:e1,data:d1}=await sb.from('apps').update({status:'suspended',featured:false}).eq('id',clash.id).select('id');
+            if(e1||!d1?.length){notify('Junu app suspend fail: '+(e1?e1.message:'koi row update nahi'));return;} }
+          const {error,data}=await sb.from('apps').update({status:'approved'}).eq('id',a.id).select('id');
+          if(error||!data?.length){ notify('Approve fail: '+(error?error.message+(error.code?' ('+error.code+')':''):'koi row update nahi — RLS check karo'));
+            if(clash) await sb.from('apps').update({status:'approved'}).eq('id',clash.id);
+            loadRemote(); return; }
+          loadRemote(); }
         else { notify('Approve nahi thayu — admin login check karo'); return; }
         notify(`${a.name} live thai gayu 🎉`); }}
       onReject={async(a:AppItem)=>{ if(sb&&isUuid(a.id)){ const {error}=await sb.from('apps').update({status:'rejected'}).eq('id',a.id);

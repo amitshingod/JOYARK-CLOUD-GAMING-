@@ -21,6 +21,8 @@ export default function OwnerControl() {
   const [tab, setTab] = useState<Tab>('overview');
   const [toast, setToast] = useState<string|null>(null);
   const [sqlPending, setSqlPending] = useState(false);
+  const [loadError, setLoadError] = useState<string|null>(null);
+  const [errorToast, setErrorToast] = useState<string|null>(null);
   const [overview, setOverview] = useState<any>(null);
   const [apps, setApps] = useState<any[]>([]);
   const [profiles, setProfiles] = useState<any[]>([]);
@@ -33,6 +35,7 @@ export default function OwnerControl() {
   const [appFilter, setAppFilter] = useState('all');
 
   const notify = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3600); };
+  const notifyError = (m: string) => { setErrorToast(m); }; // errors stay until dismissed — never silent
 
   const load = useCallback(async () => {
     if (!sb) return;
@@ -46,9 +49,15 @@ export default function OwnerControl() {
       sb.from('bug_reports').select('*').order('created_at', { ascending: false }).limit(100),
       sb.from('platform_settings').select('*').eq('id', 1).maybeSingle(),
     ]);
-    // Phase 3 SQL not run yet => new tables/RPC missing. Say so honestly,
-    // keep working with what exists (apps/profiles/audit from Phase 1-2).
-    if (ov.error || al.error || st.error) setSqlPending(true); else setSqlPending(false);
+    // Banner ONLY when a table/function is genuinely missing (Phase 3/4 SQL
+    // not run). Any other error (RLS, network) shows its exact message —
+    // Phase 3+4 SQL has run live, so a stale "pending" banner is wrong.
+    const errs = [ov.error, al.error, st.error].filter(Boolean);
+    const missing = errs.some((e: any) =>
+      ['42P01','42883','PGRST202','PGRST205'].includes(e.code) ||
+      /does not exist|schema cache|could not find/i.test(e.message || ''));
+    setSqlPending(missing);
+    setLoadError(!missing && errs.length ? errs.map((e: any) => e.message).join(' · ') : null);
     if (ov.data) setOverview(ov.data);
     if (a.data) setApps(a.data);
     if (p.data) setProfiles(p.data);
@@ -76,13 +85,17 @@ export default function OwnerControl() {
     })();
   }, [load]);
 
-  const act = async (label: string, fn: () => PromiseLike<{ error: any }>) => {
-    const { error } = await fn();
-    if (error) { notify(label + ' fail: ' + error.message); return false; }
+  const act = async (label: string, fn: () => PromiseLike<{ error: any; data?: any }>) => {
+    const { error, data } = await fn();
+    if (error) { notifyError(label + ' fail: ' + error.message + (error.code ? ' (' + error.code + ')' : '')); return false; }
+    // RLS can silently update 0 rows with no error — treat as failure.
+    if (Array.isArray(data) && data.length === 0) {
+      notifyError(label + ' fail: koi row update nahi thayo — admin permission / RLS check karo'); return false;
+    }
     notify(label + ' ✓'); load(); return true;
   };
   const setStatus = (app: any, status: string, extra: any = {}) =>
-    act(app.name + ' → ' + status, () => sb!.from('apps').update({ status, ...extra }).eq('id', app.id));
+    act(app.name + ' → ' + status, () => sb!.from('apps').update({ status, ...extra }).eq('id', app.id).select('id'));
 
   const approve = async (app: any) => {
     let note = app.scan_note || '';
@@ -90,8 +103,33 @@ export default function OwnerControl() {
       note = window.prompt('Suspicious app chhe — approve karva nu karan lakho (farjiyat):') || '';
       if (!note.trim()) { notify('Karan vagar suspicious approve nahi thay'); return; }
     }
-    if (app.scan_status === 'malicious') { notify('Malicious app approve nahi thay ⛔'); return; }
-    if (!window.confirm(app.name + ' approve karvu? Live thai jashe.')) return;
+    if (app.scan_status === 'malicious') { notifyError('Malicious app approve nahi thay ⛔'); return; }
+    // Package clash: unique index allows ONE approved app per package_name.
+    // Approving a new version of same package (e.g. 8D CONVERTER vs approved
+    // 8D Audio Engine, both com.amit.audio8d) used to fail on that index.
+    // Replace: suspend old approved first, then approve new; restore on fail.
+    const pkg = (app.package_name || '').trim().toLowerCase();
+    const clash = pkg ? apps.find(a => a.id !== app.id && a.status === 'approved' &&
+      (a.package_name || '').trim().toLowerCase() === pkg) : null;
+    const msg = clash
+      ? app.name + ' approve karvu? Junu approved "' + clash.name + '" (ej package ' + app.package_name + ') suspend thai ne aa eni jagya leshe.'
+      : app.name + ' approve karvu? Live thai jashe.';
+    if (!window.confirm(msg)) return;
+    if (clash) {
+      const { error: e1, data: d1 } = await sb!.from('apps')
+        .update({ status: 'suspended', featured: false }).eq('id', clash.id).select('id');
+      if (e1 || !d1?.length) {
+        notifyError('Junu app suspend fail: ' + (e1 ? e1.message + (e1.code ? ' (' + e1.code + ')' : '') : 'koi row update nahi thayo'));
+        return;
+      }
+      const ok = await setStatus(app, 'approved', { scan_note: note, rejection_reason: '' });
+      if (!ok) { // put old version back live
+        const { error: e2 } = await sb!.from('apps').update({ status: 'approved' }).eq('id', clash.id).select('id');
+        if (e2) notifyError('Navu approve fail thayu ane junu restore pan fail: ' + e2.message + ' — Apps tab mathi "' + clash.name + '" Restore karo');
+        load();
+      } else notify(app.name + ' live ✓ junu "' + clash.name + '" suspend thayu');
+      return;
+    }
     setStatus(app, 'approved', { scan_note: note, rejection_reason: '' });
   };
   const reject = async (app: any) => {
@@ -145,13 +183,19 @@ export default function OwnerControl() {
 
   return <Shell>
     {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[80] glass-strong rounded-full px-5 py-3 font-bold text-sm toast-in max-w-[94vw] text-center">{toast}</div>}
+    {errorToast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] w-[94vw] max-w-md rounded-3xl p-4 font-bold text-sm toast-in bg-[#3a0d16] border border-[#FF5D73]/60 text-[#FFD7DD] shadow-2xl">
+      <p className="break-words">⚠️ {errorToast}</p>
+      <button onClick={() => setErrorToast(null)} className="mt-3 bg-[#FF5D73] text-white font-black px-5 py-2 rounded-full spring-fast active:scale-95">Bandh karo</button>
+    </div>}
     <header className="pt-5">
       <a href="/" className="glass w-10 h-10 rounded-full grid place-items-center spring-fast active:scale-90"><ChevronLeft /></a>
       <h1 className="font-black text-2xl mt-4 flex items-center gap-2"><ShieldCheck className="text-[#2EE59D]" /> Super Admin</h1>
       <p className="text-white/45 text-sm mt-1">{me?.name} · {me?.email}</p>
       {sqlPending && <p className="mt-3 glass rounded-2xl p-4 text-sm text-[#FBBF24] font-bold">
-        Phase 3 SQL haji live Supabase par run nathi thayu — settings/alerts/overview RPC pending chhe.
+        Admin SQL haji live Supabase par run nathi thayu — settings/alerts/overview pending chhe.
         Apps, users ane audit juni rite chale chhe.</p>}
+      {loadError && <p className="mt-3 glass rounded-2xl p-4 text-sm text-[#FF8FA0] font-bold break-words">
+        Admin data load error: {loadError}</p>}
     </header>
 
     <div className="flex gap-2 mt-5 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4">
@@ -207,9 +251,8 @@ export default function OwnerControl() {
               () => sb!.from('apps').update({ featured: !a.featured }).eq('id', a.id))}>
               <Star className="w-4 h-4" fill={a.featured ? 'currentColor' : 'none'} />{a.featured ? 'Featured' : 'Feature'}</Btn>
             <Btn danger onClick={() => suspend(a)}><PauseCircle className="w-4 h-4" />Suspend</Btn></>}
-          {a.status === 'suspended' && <Btn primary onClick={() => {
-            if (window.confirm(a.name + ' pachhu live karvu?')) setStatus(a, 'approved');
-          }}><RotateCcw className="w-4 h-4" />Restore</Btn>}
+          {a.status === 'suspended' && <Btn primary onClick={() => approve(a)}>
+            <RotateCcw className="w-4 h-4" />Restore</Btn>}
           {a.status === 'pending' && <>
             <Btn danger onClick={() => reject(a)}><X className="w-4 h-4" />Reject</Btn>
             <Btn primary onClick={() => approve(a)}><Check className="w-4 h-4" />Approve</Btn></>}
@@ -266,7 +309,7 @@ export default function OwnerControl() {
         {!al.reviewed && <button onClick={() => act('Alert reviewed', () => sb!.from('security_alerts').update({ reviewed: true }).eq('id', al.id))}
           className="mt-2 text-[#2EE59D] text-xs font-black">Reviewed ✓ mark karo</button>}
       </div>)}
-      {alerts.length === 0 && <Empty text={sqlPending ? 'Phase 3 SQL pachhi alerts aavshe' : 'Kai alert nathi ✅'} />}
+      {alerts.length === 0 && <Empty text={sqlPending ? 'Admin SQL pachhi alerts aavshe' : 'Kai alert nathi ✅'} />}
     </div>}
 
     {tab === 'bugs' && <div className="rise mt-4 space-y-2">
@@ -326,7 +369,7 @@ function SettingsTab({ settings, sqlPending, notify, reload }: any) {
 
   return <div className="rise mt-4 space-y-3">
     {sqlPending || !settings
-      ? <Empty text="Phase 3 SQL run thaya pachhi settings chalu thashe" />
+      ? <Empty text="Admin SQL run thaya pachhi settings chalu thashe" />
       : <>
         {([['uploads_enabled', 'Uploads chalu', 'Bandh karo to navi app submit nahi thay'],
            ['maintenance_mode', 'Maintenance mode', 'Admin sivaay badha ne store bandh dekhase'],
