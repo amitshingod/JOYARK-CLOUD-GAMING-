@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Home, Compass, Upload, User, ShieldCheck, Star, Download, Bookmark, Bug, X, Check, ChevronLeft, ChevronRight, Send, Sparkles, Youtube, Instagram, MessageCircle, ScanFace, Bell, Trash2, BadgeCheck, Zap, LayoutGrid, Menu, Settings, HelpCircle, Share2, TrendingUp, Clock, Trophy, Plus, Info, Globe, LogOut, Mail, Gamepad2, Music, Wrench, Brain, BookOpen, Users, Wallet, HeartPulse } from 'lucide-react';
+import { Search, Home, Compass, Upload, User, ShieldCheck, Star, Download, Bookmark, Bug, X, Check, ChevronLeft, ChevronRight, Send, Sparkles, Youtube, Instagram, MessageCircle, ScanFace, Bell, Trash2, BadgeCheck, Zap, LayoutGrid, Menu, Settings, HelpCircle, Share2, TrendingUp, Clock, Trophy, Plus, Info, Globe, LogOut, Mail, Gamepad2, Music, Wrench, Brain, BookOpen, Users, Wallet, HeartPulse, Flag, UserPlus, UserCheck, ThumbsUp } from 'lucide-react';
 import { CATEGORIES, AppItem, Review, BugReport, fmtCount } from '../lib/data';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { inspectApk, highRiskLabel, ApkReport } from '../lib/apk';
@@ -21,6 +21,7 @@ function mapApp(r:any):AppItem{ return {
   status:r.status, versionCode:r.version_code||undefined, minSdk:r.min_sdk||undefined,
   permissions:r.permissions||[], highRisk:r.high_risk||[], apkSha256:r.apk_sha256||undefined,
   certSha256:r.cert_sha256||undefined, scanStatus:r.scan_status||undefined, apkBucket:r.apk_bucket||'apks', featured:Boolean(r.featured),
+  changelog:r.changelog||undefined, rejectionReason:r.rejection_reason||undefined,
   screenshots:(r.screenshots&&r.screenshots.length)?r.screenshots:['Preview'],
   screenshotUrls:r.screenshot_urls||[] }; }
 const mapReview=(r:any):Review=>({id:r.id,appId:r.app_id,user:r.user_name||'Guest',stars:r.stars,text:r.text,
@@ -269,6 +270,12 @@ export default function Page(){
   const [authChecked,setAuthChecked]=useState(false);
   const [loadError,setLoadError]=useState(false);
   const [reactions,setReactions]=useState<Record<string,number>>({});
+  const [follows,setFollows]=useState<string[]>([]);
+  const [notifs,setNotifs]=useState<any[]>([]);
+  const [showNotifs,setShowNotifs]=useState(false);
+  const [helpful,setHelpful]=useState<Record<string,number>>({});
+  const [myHelpful,setMyHelpful]=useState<string[]>([]);
+  const [replies,setReplies]=useState<any[]>([]);
   const islandTimer=useRef<any>(null);
   const notify=useCallback((m:string)=>{setIsland(m);clearTimeout(islandTimer.current);islandTimer.current=setTimeout(()=>setIsland(null),3400)},[]);
   const go=(v:View)=>{setView(v);if(typeof window!=='undefined')window.scrollTo({top:0,behavior:'smooth'})};
@@ -289,6 +296,19 @@ export default function Page(){
     if(r.data) setReviews(r.data.map(mapReview));
     if(b.data) setBugs(b.data.map(mapBug));
     setLoading(false);
+    // Phase 4 (graceful if SQL not run yet)
+    try{
+      const [fl,nt,hp,rp]=await Promise.all([
+        sb.from('follows').select('developer_id').eq('follower_id',session.user.id),
+        sb.from('notifications').select('*').eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(30),
+        sb.from('review_helpful').select('review_id,user_id'),
+        sb.from('review_replies').select('*').order('created_at',{ascending:true})]);
+      if(fl.data) setFollows(fl.data.map((x:any)=>x.developer_id));
+      if(nt.data) setNotifs(nt.data);
+      if(hp.data){ const c:Record<string,number>={}; hp.data.forEach((x:any)=>c[x.review_id]=(c[x.review_id]||0)+1);
+        setHelpful(c); setMyHelpful(hp.data.filter((x:any)=>x.user_id===session.user.id).map((x:any)=>x.review_id)); }
+      if(rp.data) setReplies(rp.data);
+    }catch{}
   },[]);
 
   useEffect(()=>{
@@ -374,8 +394,8 @@ export default function Page(){
           <p className="text-white/45 text-[10px] font-semibold truncate">by AMITKODE · {sb?'Live · Supabase':'Not configured'}</p>
         </div>
         {user&&<><button aria-label="publish" onClick={()=>go('upload')} className="w-10 h-10 shrink-0 rounded-full bg-[#2EE59D] text-black grid place-items-center spring-fast active:scale-90"><Plus className="w-5 h-5"/></button>
-        <button aria-label="notifications" onClick={()=>notify(apps.some(a=>a.status==='pending')?'Navi app approval ma chhe':'Badhu up to date chhe ✓')} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90 relative">
-          <Bell className="w-5 h-5"/>{apps.some(a=>a.status==='pending')&&<span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#FF5D73] pop"/>}
+        <button aria-label="notifications" onClick={()=>setShowNotifs(v=>!v)} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90 relative">
+          <Bell className="w-5 h-5"/>{notifs.some(n=>!n.is_read)&&<span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF5D73] text-white text-[10px] font-black grid place-items-center pop">{notifs.filter(n=>!n.is_read).length}</span>}
         </button>
         {isAdmin&&<button aria-label="admin" onClick={()=>go('admin')} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90"><ShieldCheck className="w-5 h-5"/></button>}</>}
         <button onClick={()=>user?go('profile'):go('login')} className="spring-fast active:scale-90 shrink-0">
@@ -388,6 +408,17 @@ export default function Page(){
       </div>}
     </header>
 
+{user&&showNotifs&&<div className="glass-strong rounded-[26px] p-4 mb-4 rise">
+      <div className="flex items-center gap-2"><p className="font-black flex-1">Notifications</p>
+        <button onClick={async()=>{setNotifs(ns=>ns.map(n=>({...n,is_read:true})));setShowNotifs(false);
+          if(sb&&userId) await sb.from('notifications').update({is_read:true}).eq('user_id',userId).eq('is_read',false);}}
+          className="text-[#2EE59D] text-xs font-black shrink-0">Badha read</button></div>
+      <div className="space-y-2 mt-3 max-h-72 overflow-y-auto">
+        {notifs.map(n=><div key={n.id} className={`rounded-2xl p-3 ${n.is_read?'bg-white/5':'bg-[#2EE59D]/10 border border-[#2EE59D]/30'}`}>
+          <p className="font-bold text-sm">{n.title}</p>{n.body&&<p className="text-white/55 text-xs mt-0.5 break-words">{n.body}</p>}
+          <p className="text-white/35 text-[11px] mt-1">{n.created_at?new Date(n.created_at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):''}</p></div>)}
+        {notifs.length===0&&<p className="text-white/45 text-sm">Haji notification nathi. App approve/reject thay ke review aave tyare ahiya dekhashe.</p>}
+      </div></div>}
     {!authChecked&&<div className="pt-20 text-center rise"><div className="skeleton w-20 h-20 rounded-[24px] mx-auto"/><p className="font-black mt-4">Loading…</p></div>}
     {authChecked&&!user&&view!=='login'&&<GuestGate goLogin={()=>go('login')}/>}
     {view==='login'&&<LoginScreen notify={notify}/>}
@@ -470,6 +501,30 @@ export default function Page(){
           if(error){notify(error.message);return;} loadRemote(); }
         else { notify('Review nahi mukayo — login check karo'); return; }
         notify('Review mukai gayo ⭐');}}
+      following={current.ownerId?follows.includes(current.ownerId):false}
+      onFollow={async()=>{ if(!current.ownerId||current.ownerId===userId) return;
+        const devId=current.ownerId; const has=follows.includes(devId);
+        setFollows(f=>has?f.filter(x=>x!==devId):[...f,devId]);
+        notify(has?'Unfollow karyu':`${current.developer} ne follow karyu ✓`);
+        if(sb&&userId){ const r=has?await sb.from('follows').delete().eq('follower_id',userId).eq('developer_id',devId)
+          :await sb.from('follows').insert({follower_id:userId,developer_id:devId});
+          if(r.error) notify('Follow setup haji pending chhe'); } }}
+      onReport={async(category:string,detail:string)=>{
+        if(!sb||!userId||!isUuid(current.id)){notify('Report mate login karo');return false;}
+        const {error}=await sb.from('app_reports').insert({app_id:current.id,reporter_id:userId,category,detail});
+        if(error){notify(error.message.includes('relation')||error.message.includes('schema')?'Report setup haji pending chhe':error.message);return false;}
+        notify('Report moklai gayo — admin check karshe ✓'); return true; }}
+      helpful={helpful} myHelpful={myHelpful} replies={replies} userId={userId}
+      onHelpful={async(reviewId:string)=>{ const has=myHelpful.includes(reviewId);
+        setMyHelpful(m=>has?m.filter(x=>x!==reviewId):[...m,reviewId]);
+        setHelpful(h=>({...h,[reviewId]:Math.max(0,(h[reviewId]||0)+(has?-1:1))}));
+        if(sb&&userId){ const r=has?await sb.from('review_helpful').delete().eq('review_id',reviewId).eq('user_id',userId)
+          :await sb.from('review_helpful').insert({review_id:reviewId,user_id:userId});
+          if(r.error) notify('Helpful setup haji pending chhe'); } }}
+      onReply={async(reviewId:string,text:string)=>{
+        if(!sb||!userId) return;
+        const {error}=await sb.from('review_replies').insert({review_id:reviewId,developer_id:userId,text});
+        if(error){notify('Reply fail: '+error.message);return;} loadRemote(); notify('Reply mukai gayo ✓'); }}
       addBug={async(title:string,detail:string,severity:string)=>{
         if(sb&&isUuid(current.id)){ const {error}=await sb.from('bug_reports').insert({app_id:current.id,user_id:userId,title,detail,severity});
           if(error){notify(error.message);return;} loadRemote(); }
@@ -500,13 +555,35 @@ export default function Page(){
           :<button onClick={()=>go('login')} className="glass px-6 py-3.5 rounded-full font-black spring-fast active:scale-95">Login</button>}
         </div>
       </div>
-      <h3 className="font-black mt-6 mb-3">Saved Apps ({saved.length})</h3>
+      <h3 className="font-black mt-6 mb-3">Wishlist / Saved Apps ({saved.length})</h3>
       <div className="grid sm:grid-cols-2 gap-3">{approved.filter(a=>saved.includes(a.id)).map((a,i)=><AppCard key={a.id} app={a} i={i} saved onSave={()=>toggleSave(a.id)} onOpen={()=>openApp(a)}/>)}</div>
       {saved.length===0&&<p className="text-white/40 text-sm">Haji kai save karyu nathi.</p>}
+      {apps.filter(a=>a.ownerId===userId).length>0&&<>
+      <h3 className="font-black mt-7 mb-3">Developer Dashboard 📊</h3>
+      <div className="glass rounded-[26px] p-5 space-y-3">
+        {apps.filter(a=>a.ownerId===userId).map(a=>{const max=Math.max(1,...apps.filter(x=>x.ownerId===userId).map(x=>x.downloadsCount||0));
+          return <div key={a.id}>
+            <div className="flex items-center gap-2 text-sm"><span className="font-bold flex-1 min-w-0 truncate">{a.name}</span>
+              <span className="text-white/50 font-bold shrink-0">⬇ {a.downloads} · ⭐ {a.rating||'New'}</span></div>
+            <div className="h-2.5 rounded-full bg-white/10 mt-1.5 overflow-hidden">
+              <div className="h-full rounded-full bg-[#2EE59D] spring" style={{width:Math.max(4,((a.downloadsCount||0)/max)*100)+'%'}}/></div>
+          </div>})}
+        <p className="text-white/40 text-xs">Downloads bar · Rating darek app ni bajuma</p>
+      </div>
+      <h3 className="font-black mt-6 mb-3">Bug Inbox ({bugs.filter(b=>apps.some(a=>a.id===b.appId&&a.ownerId===userId)).length})</h3>
+      <div className="space-y-2">{bugs.filter(b=>apps.some(a=>a.id===b.appId&&a.ownerId===userId)).slice(0,10).map(b=>
+        <div key={b.id} className="glass rounded-2xl p-4 flex gap-3"><Bug className="w-5 h-5 text-[#FF5D73] shrink-0"/>
+          <div className="flex-1 min-w-0"><p className="font-bold text-sm truncate">{b.title}</p>
+          <p className="text-white/45 text-xs line-clamp-2">{b.detail}</p></div>
+          <span className="text-xs font-black text-[#2EE59D] shrink-0">{b.status}</span></div>)}
+        {bugs.filter(b=>apps.some(a=>a.id===b.appId&&a.ownerId===userId)).length===0&&<p className="text-white/40 text-sm">Bug inbox khali chhe ✓</p>}</div>
+      </>}
       <h3 className="font-black mt-6 mb-3">Mara Submissions</h3>
       <div className="space-y-2">{apps.filter(a=>a.ownerId===userId||a.developer===user).map(a=><button key={a.id} onClick={()=>openApp(a)} className="w-full glass rounded-2xl p-3 flex items-center gap-3 text-left spring-fast active:scale-[.98]">
         <AppIcon app={a} size={44}/><span className="font-bold flex-1 min-w-0 truncate">{a.name}</span>
-        <span className={`text-xs font-black px-3 py-1 rounded-full shrink-0 ${a.status==='approved'?'bg-[#2EE59D]/20 text-[#2EE59D]':'bg-[#FBBF24]/20 text-[#FBBF24]'}`}>{a.status}</span></button>)}
+        <span className="min-w-0"><span className={`text-xs font-black px-3 py-1 rounded-full shrink-0 ${a.status==='approved'?'bg-[#2EE59D]/20 text-[#2EE59D]':a.status==='rejected'?'bg-[#FF5D73]/20 text-[#FF8FA0]':'bg-[#FBBF24]/20 text-[#FBBF24]'}`}>{a.status}</span>
+        {a.rejectionReason&&<span className="block text-[#FF8FA0] text-[11px] font-bold mt-1 break-words">{a.rejectionReason}</span>}
+        {a.status==='rejected'&&<span className="block text-white/40 text-[11px] font-bold">Sudhari ne Submit App thi fari moklo</span>}</span></button>)}
       {apps.filter(a=>a.ownerId===userId||a.developer===user).length===0&&<p className="text-white/40 text-sm">Haji app submit karyo nathi.</p>}</div>
     </div>}
 
@@ -528,7 +605,11 @@ export default function Page(){
         <a href="https://www.instagram.com/amit.shingad?evlk=MXZjd3JwMjc3MmZqbw==" target="_blank" rel="noreferrer" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><Instagram className="w-4 h-4 text-[#F472B6]"/>Instagram</a>
         <a href="https://t.me/ai_to_make_master" target="_blank" rel="noreferrer" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><MessageCircle className="w-4 h-4 text-[#38BDF8]"/>Telegram</a>
       </div>
-      <p className="text-white/30 text-[11px] mt-4">Community App Store · {sb?'Real data · Supabase':'Not configured'} · Badha apps free</p>
+      <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 mt-4 text-xs font-bold">
+        {[['Privacy','/privacy'],['Terms','/terms'],['Developer Agreement','/developer-agreement'],['Content Policy','/content-policy'],['Grievance','/grievance']].map(([l,h])=>
+          <a key={h} href={h} className="text-[#2EE59D]">{l}</a>)}
+      </p>
+      <p className="text-white/30 text-[11px] mt-3">Community App Store · {sb?'Real data · Supabase':'Not configured'} · Badha apps free</p>
     </footer>
 
     {user&&<nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-strong rounded-full p-1.5 flex gap-0.5 max-w-[96vw]" style={{boxShadow:'0 22px 50px rgba(0,0,0,.65)'}}>
@@ -552,6 +633,10 @@ function GuestGate({goLogin}:{goLogin:()=>void}){
     </div>
     <button onClick={goLogin} className="mt-7 w-full bg-[#2EE59D] text-black font-black py-4 rounded-full spring-fast active:scale-95 glow text-[16px]">Login Karo — Free</button>
     <p className="text-white/40 text-xs mt-3">Email OTP thi 10 second ma login · Password joie nahi</p>
+    <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 mt-4 text-xs font-bold">
+      {[['Privacy','/privacy'],['Terms','/terms'],['Content Policy','/content-policy'],['Grievance','/grievance']].map(([l,h])=>
+        <a key={h} href={h} className="text-[#2EE59D]">{l}</a>)}
+    </p>
   </div>;
 }
 function MenuRow({icon:Icon,label,sub,onClick,badge}:{icon:any,label:string,sub?:string,onClick:()=>void,badge?:string}){
@@ -618,10 +703,14 @@ function AdminView({apps,bugs,isAdmin,user,go,notify,setConfirm,onApprove,onReje
   </div>;
 }
 
-function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onDownload,notify,setConfirm,reactionCount,onReact,addReview,addBug}:any){
+function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onDownload,notify,setConfirm,reactionCount,onReact,addReview,addBug,following,onFollow,onReport,helpful,myHelpful,replies,userId,onHelpful,onReply}:any){
   const [stars,setStars]=useState(0); const [text,setText]=useState('');
   const [bugTitle,setBugTitle]=useState(''); const [bugDetail,setBugDetail]=useState(''); const [sev,setSev]=useState('Medium');
   const [tab,setTab]=useState('Reviews');
+  const [showReport,setShowReport]=useState(false);
+  const [reportCat,setReportCat]=useState('malware');
+  const [reportDetail,setReportDetail]=useState('');
+  const [replyText,setReplyText]=useState<Record<string,string>>({});
   const share=async()=>{ const url=window.location.origin+'/?app='+app.id; const data={title:app.name,text:`${app.name} — ${app.tagline}`,url};
     try{ if(navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(url); notify('Link copy thai gayo 🔗'); } }catch{} };
   const dist=[5,4,3,2,1].map(s=>({s,n:reviews.filter((r:Review)=>r.stars===s).length}));
@@ -652,6 +741,9 @@ function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onD
         <Download className="w-5 h-5 shrink-0"/>Download APK</button>
       <MagneticSave saved={saved} onToggle={onSave}/>
     </div>
+    {app.ownerId&&app.ownerId!==userId&&<button onClick={onFollow}
+      className={`mt-3 w-full py-3 rounded-full font-black flex items-center justify-center gap-2 spring-fast active:scale-95 ${following?'glass text-[#2EE59D]':'bg-white/10'}`}>
+      {following?<><UserCheck className="w-5 h-5"/>Following {app.developer}</>:<><UserPlus className="w-5 h-5"/>Follow {app.developer}</>}</button>}
     {downloading?.id===app.id&&<div className="mt-4"><LiveDownload app={app} onDone={()=>notify(`${app.name} ready ✓`)}/></div>}
 
     <div className="flex gap-2 mt-6 overflow-x-auto no-scrollbar pb-1">
@@ -665,7 +757,7 @@ function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onD
     <h3 className="font-black mt-6">About</h3>
     <p className="text-white/70 leading-relaxed mt-1">{app.description}</p>
     <h3 className="font-black mt-5">What&apos;s New</h3>
-    <p className="text-white/60 text-sm mt-1">Version {app.version} · Updated {app.updated||'—'}</p>
+    <p className="text-white/60 text-sm mt-1">Version {app.version} · Updated {app.updated||'—'}</p>{app.changelog&&<p className="text-white/70 text-sm mt-2 whitespace-pre-line glass rounded-2xl p-4">{app.changelog}</p>}
     <h3 className="font-black mt-5 mb-2">App Info</h3>
     <div className="glass rounded-[22px] divide-y divide-white/5">
       {[['Version',app.version+(app.versionCode?` (${app.versionCode})`:'')],['Size',app.size||'—'],['Category',app.category],['Updated',app.updated||'—'],['Downloads',app.downloads],['Package',app.packageName||'—'],['Developer',app.developer],['Android',app.minSdk?`Android ${app.minSdk>=29?'10':app.minSdk>=26?'8':app.minSdk>=24?'7':app.minSdk>=21?'5':'4'}+ (API ${app.minSdk})`:'—'],['Safety check',app.scanStatus==='clean_review_required'?'Scan thayu: koi threat nahi malyo':app.scanStatus?'Manual review thayu chhe (auto-scan nathi)':'Manual review'],['SHA-256',app.apkSha256?app.apkSha256.slice(0,16)+'…':'—']].map(([k,v])=>
@@ -701,7 +793,21 @@ function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onD
         <div className="flex items-center gap-3"><span className="w-9 h-9 shrink-0 rounded-full bg-white/10 grid place-items-center font-black">{r.user[0]}</span>
           <span className="font-bold flex-1 min-w-0 truncate">{r.user}</span><span className="text-white/35 text-xs shrink-0">{r.date}</span></div>
         <p className="text-[#FFC24D] mt-2">{'★'.repeat(r.stars)}<span className="text-white/20">{'★'.repeat(5-r.stars)}</span></p>
-        <p className="text-white/70 text-sm mt-1 break-words">{r.text}</p></div>)}
+        <p className="text-white/70 text-sm mt-1 break-words">{r.text}</p>
+        <button onClick={()=>onHelpful(r.id)} className={`mt-3 flex items-center gap-1.5 text-xs font-black px-3 py-1.5 rounded-full spring-fast active:scale-90 ${myHelpful?.includes(r.id)?'bg-[#2EE59D] text-black':'glass text-white/60'}`}>
+          <ThumbsUp className="w-3.5 h-3.5"/>Helpful{helpful?.[r.id]?` (${helpful[r.id]})`:''}</button>
+        {(replies||[]).filter((x:any)=>x.review_id===r.id).map((x:any)=>
+          <div key={x.id} className="mt-3 ml-4 bg-[#2EE59D]/10 border border-[#2EE59D]/25 rounded-2xl p-3">
+            <p className="text-[#2EE59D] text-xs font-black">Developer reply</p>
+            <p className="text-white/75 text-sm mt-0.5 break-words">{x.text}</p></div>)}
+        {app.ownerId&&app.ownerId===userId&&<div className="flex gap-2 mt-3">
+          <input value={replyText[r.id]||''} onChange={e=>setReplyText(t=>({...t,[r.id]:e.target.value}))} placeholder="Developer tarike reply aapo…"
+            className="flex-1 glass rounded-full px-4 py-2.5 text-sm font-semibold placeholder:text-white/35 min-w-0"/>
+          <button aria-label="send reply" disabled={!(replyText[r.id]||'').trim()}
+            onClick={()=>{onReply(r.id,replyText[r.id].trim());setReplyText(t=>({...t,[r.id]:''}))}}
+            className="w-10 h-10 rounded-full bg-[#2EE59D] text-black grid place-items-center shrink-0 spring-fast active:scale-90 disabled:opacity-30"><Send className="w-4 h-4"/></button>
+        </div>}
+        </div>)}
         {reviews.length===0&&<p className="text-white/40 text-sm">Pehlo review tame aapo!</p>}</div>
     </div>:<div className="mt-5 rise">
       <div className="glass rounded-[26px] p-5 space-y-3">
@@ -716,6 +822,22 @@ function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onD
         <Bug className="w-5 h-5 text-[#FF5D73] shrink-0"/><div className="flex-1 min-w-0"><p className="font-bold text-sm truncate">{b.title}</p><p className="text-white/45 text-xs line-clamp-2">{b.detail}</p></div>
         <span className="text-xs font-black text-[#2EE59D] shrink-0">{b.status}</span></div>)}</div>
     </div>}
+    {app.ownerId!==userId&&<div className="mt-8">
+      {!showReport?<button onClick={()=>setShowReport(true)} className="w-full glass py-3.5 rounded-full font-black text-[#FF8FA0] flex items-center justify-center gap-2 spring-fast active:scale-95"><Flag className="w-5 h-5"/>Report this app</button>
+      :<div className="glass rounded-[26px] p-5 space-y-3 rise">
+        <p className="font-black flex items-center gap-2"><Flag className="text-[#FF5D73] shrink-0"/> Report — shu problem chhe?</p>
+        <div className="flex flex-wrap gap-2">{[['malware','Malware / Virus'],['fake','Fake / Copy'],['copyright','Copyright'],['broken','Broken / Kaam nathi kartu'],['inappropriate','Inappropriate'],['other','Biju']].map(([v,l])=>
+          <button key={v} onClick={()=>setReportCat(v)} className={`px-3.5 py-2 rounded-full text-sm font-bold spring-fast active:scale-90 ${reportCat===v?'bg-[#FF5D73] text-white':'glass text-white/65'}`}>{l}</button>)}</div>
+        <textarea value={reportDetail} onChange={e=>setReportDetail(e.target.value)} rows={3} placeholder="Detail lakho (optional) — shu joyu?"
+          className="w-full glass rounded-2xl px-4 py-3.5 font-semibold placeholder:text-white/35"/>
+        <div className="flex gap-3">
+          <button onClick={()=>setShowReport(false)} className="flex-1 py-3.5 rounded-full glass font-bold spring-fast active:scale-95">Cancel</button>
+          <button onClick={async()=>{ if(await onReport(reportCat,reportDetail.trim())){setShowReport(false);setReportDetail('');} }}
+            className="flex-1 py-3.5 rounded-full bg-[#FF5D73] text-white font-black spring-fast active:scale-95">Report Moklo</button>
+        </div>
+        <p className="text-white/40 text-xs">Admin check karshe. 3+ malware reports par tarat alert jashe. <a href="/content-policy" className="text-[#2EE59D] font-bold">Content Policy</a></p>
+      </div>}
+    </div>}
     {more.length>0&&<><h3 className="font-black mt-8 mb-3">More by {app.developer}</h3>
       <div className="space-y-2.5">{more.map((a:AppItem)=><AppRow key={a.id} app={a} onOpen={()=>openApp(a)}/>)}</div></>}
   </div>;
@@ -729,6 +851,8 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
   const [progress,setProgress]=useState(-1); const [busy,setBusy]=useState(false);
   const [apkInfo,setApkInfo]=useState<ApkReport|null>(null); const [apkErr,setApkErr]=useState('');
   const [riskWhy,setRiskWhy]=useState('');
+  const [changelog,setChangelog]=useState('');
+  const [agree,setAgree]=useState(false);
   const pickApk=async(file:File|null)=>{ setApkFile(file); setApkInfo(null); setApkErr('');
     if(!file) return;
     try{ const r=await inspectApk(file);
@@ -744,6 +868,7 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
     return {path, publicUrl:sb!.storage.from(bucket).getPublicUrl(path).data.publicUrl};
   };
   const submit=async()=>{
+    if(!agree){notify('Developer Agreement manjoor karo pela');return}
     if(!f.name.trim()||!f.tagline.trim()){notify('Naam ane tagline jaruri chhe');return}
     if(sb&&!apkFile&&!f.apkUrl.trim()){notify('APK file ke download link aapo');return}
     if(apkFile&&apkFile.size>50*1048576){notify('APK 50 MB thi moto chhe (free limit)');return}
@@ -772,7 +897,8 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
         const meta=apkInfo?{version_code:apkInfo.versionCode,min_sdk:apkInfo.minSdk,target_sdk:apkInfo.targetSdk,
           permissions:apkInfo.permissions,high_risk:apkInfo.highRisk,risk_explanation:riskWhy.trim(),
           apk_sha256:apkInfo.sha256,cert_sha256:apkInfo.certSha256,apk_size_bytes:apkInfo.sizeBytes,
-          apk_bucket:apkBucket,scan_status:'scan_unavailable'}:{apk_bucket:apkBucket,scan_status:'scan_unavailable'};
+          apk_bucket:apkBucket,scan_status:'scan_unavailable',changelog:changelog.trim()}:{apk_bucket:apkBucket,scan_status:'scan_unavailable',changelog:changelog.trim()};
+        try{ await sb.from('profiles').update({developer_agreement_at:new Date().toISOString()}).eq('id',userId); }catch{}
         let {error}=await sb.from('apps').insert({...base,...meta});
         if(error&&/column|schema cache/i.test(error.message)){
           // Phase 2 SQL haji live nathi — juni rite pending ma moklo, admin ne khabar
@@ -834,7 +960,13 @@ const retry=await sb.from('apps').insert(base);
         <div className="flex justify-between font-black text-sm"><span>{progress>=100?'Upload thai gayu ✓':'Uploading…'}</span><span className="text-[#2EE59D]">{Math.min(100,Math.floor(progress))}%</span></div>
         <div className="h-3 rounded-full bg-white/10 mt-3 overflow-hidden"><div className="h-full rounded-full spring" style={{width:Math.min(100,progress)+'%',background:'linear-gradient(90deg,#1DB87A,#2EE59D,#7CFFC4)',boxShadow:'0 0 16px rgba(46,229,157,.8)'}}/></div>
       </div>}
-      <button onClick={submit} disabled={busy}
+      <textarea value={changelog} onChange={e=>setChangelog(e.target.value)} rows={2} placeholder="What's New / Changelog (aa version ma shu navu?)"
+        className={input}/>
+      <label className="glass rounded-2xl px-4 py-3.5 flex items-start gap-3 cursor-pointer spring-fast active:scale-[.99]">
+        <input type="checkbox" checked={agree} onChange={e=>setAgree(e.target.checked)} className="w-5 h-5 mt-0.5 shrink-0 accent-[#2EE59D]"/>
+        <span className="text-sm text-white/75">Hu <a href="/developer-agreement" target="_blank" rel="noreferrer" className="text-[#2EE59D] font-black">Developer Agreement</a> ane <a href="/content-policy" target="_blank" rel="noreferrer" className="text-[#2EE59D] font-black">Content Policy</a> manjoor karu chhu. App maro chhe, malware/fake nathi.</span>
+      </label>
+      <button onClick={submit} disabled={busy||!agree}
         className="w-full bg-[#2EE59D] text-black font-black py-4 rounded-full spring-fast active:scale-95 glow disabled:opacity-40 flex items-center justify-center gap-2">
         <Upload className="w-5 h-5"/>Approval Mate Moklo</button>
       <p className="text-white/35 text-xs text-center">Free chhe · APK Supabase Storage ma save thashe</p>

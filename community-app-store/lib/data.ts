@@ -10,6 +10,7 @@ export type AppItem = {
   status: 'approved' | 'pending' | 'rejected' | 'suspended'; screenshots: string[];
   versionCode?: number; minSdk?: number; permissions?: string[]; highRisk?: string[];
   apkSha256?: string; certSha256?: string; scanStatus?: string; apkBucket?: string; featured?: boolean;
+  changelog?: string; rejectionReason?: string;
 };
 export const fmtCount = (n?: number) =>
   n == null ? '0' : n >= 100000 ? (n / 100000).toFixed(1) + 'L'
