@@ -110,8 +110,15 @@ function LiveDownload({app,onDone}:{app:AppItem,onDone:()=>void}){
 }
 
 function AppIcon({app,size=56}:{app:AppItem,size?:number}){
-  if(app.iconUrl) return <img src={app.iconUrl} alt={app.name} className="rounded-[18px] object-cover shrink-0" style={{width:size,height:size}}/>;
-  return <div className="rounded-[18px] grid place-items-center shrink-0" style={{width:size,height:size,fontSize:size*0.5,background:`linear-gradient(145deg,${app.color}38,${app.color}14)`,border:`1px solid ${app.color}55`}}>{app.icon}</div>;
+  const [err,setErr]=useState(false);
+  const initial=(app.name||'A').trim().charAt(0).toUpperCase();
+  if(app.iconUrl&&!err) return <img src={app.iconUrl} alt={app.name} onError={()=>setErr(true)} className="rounded-[18px] object-cover shrink-0 bg-white/5" style={{width:size,height:size}}/>;
+  return <div aria-label={app.name} className="rounded-[18px] grid place-items-center shrink-0 font-black text-black" style={{width:size,height:size,fontSize:size*0.44,background:`linear-gradient(145deg,#2EE59D,${app.color||'#2EE59D'})`,boxShadow:'0 6px 20px rgba(46,229,157,.35)'}}>{initial}</div>;
+}
+function Logo({size=40,className=''}:{size?:number,className?:string}){
+  const [err,setErr]=useState(false);
+  if(err) return <div className={`rounded-2xl grid place-items-center shrink-0 font-black text-black glow ${className}`} style={{width:size,height:size,fontSize:size*0.42,background:'linear-gradient(145deg,#2EE59D,#0B8F63)'}}>A</div>;
+  return <img src="/logo.svg" onError={()=>setErr(true)} alt="AMITKODE" className={`rounded-2xl object-cover shrink-0 glow ${className}`} style={{width:size,height:size}}/>;
 }
 
 /* ---------- 6. Split Confirm ---------- */
@@ -164,7 +171,7 @@ function LoginScreen({notify}:{notify:(m:string)=>void}){
     if(next.every(x=>x)) verify(next.join(''));};
   return <div className="max-w-sm mx-auto pt-8 rise px-1">
     <div className="text-center">
-      <img src="/logo.jpg" className="w-20 h-20 rounded-[24px] mx-auto glow" alt="AMITKODE"/>
+      <div className="flex justify-center"><Logo size={80}/></div>
       <h2 className="font-black text-2xl mt-4">Welcome</h2>
       <p className="text-white/50 text-sm">{sb?'Google ke email OTP thi login karo':'Store haji configure nathi thayo'}</p>
     </div>
@@ -310,6 +317,7 @@ export default function Page(){
   },[loadRemote]);
 
 
+  useEffect(()=>{ if(userId&&apps.length===0) loadRemote(); },[userId]);
   const approved=useMemo(()=>apps.filter(a=>a.status==='approved'),[apps]);
   const match=(a:AppItem)=>(cat==='All'||a.category===cat)&&(a.name+a.developer+a.tagline+a.category+a.tags.join(' ')).toLowerCase().includes(query.toLowerCase());
   const filtered=approved.filter(match);
@@ -360,7 +368,7 @@ export default function Page(){
 
     <header className="sticky top-0 z-40 -mx-4 px-4 pt-4 pb-3" style={{background:'linear-gradient(#050505 78%,transparent)'}}>
       <div className="flex items-center gap-2">
-        <img src="/logo.jpg" className="w-10 h-10 rounded-2xl glow shrink-0" alt="AMITKODE"/>
+        <Logo size={40}/>
         <div className="flex-1 min-w-0">
           <h1 className="font-black text-[13px] leading-tight tracking-tight">COMMUNITY<br/><span className="text-[#2EE59D]">APP STORE</span></h1>
           <p className="text-white/45 text-[10px] font-semibold truncate">by AMITKODE · {sb?'Live · Supabase':'Not configured'}</p>
@@ -535,7 +543,7 @@ export default function Page(){
 
 function GuestGate({goLogin}:{goLogin:()=>void}){
   return <div className="pt-10 pb-4 text-center rise max-w-sm mx-auto">
-    <img src="/logo.jpg" className="w-24 h-24 rounded-[28px] mx-auto glow" alt="AMITKODE"/>
+    <div className="flex justify-center"><Logo size={96}/></div>
     <h2 className="font-black text-[26px] leading-tight mt-5">Apps jova mate<br/><span className="text-[#2EE59D]">login karo</span> 🔐</h2>
     <p className="text-white/55 text-sm mt-3 leading-relaxed">Community App Store ma developers potana apps publish kare chhe, ane community download, review ane bug report kare chhe. Badhu <b className="text-white">free</b> chhe — fakt login jaruri chhe.</p>
     <div className="grid grid-cols-3 gap-2 mt-6 text-center">
@@ -815,7 +823,7 @@ const retry=await sb.from('apps').insert(base);
         placeholder="High-risk permission kem joie chhe? (jaruri)" className={input}/>}
       <div className="flex gap-3">
         <label className={fileBtn+' flex-1'}><Sparkles className="w-5 h-5 text-[#2EE59D] shrink-0"/>
-          <span className="truncate">{iconFile?iconFile.name:'Icon image'}</span>
+          {iconFile?<img src={URL.createObjectURL(iconFile)} alt="icon preview" className="w-10 h-10 rounded-xl object-cover shrink-0"/>:<span className="w-10 h-10 rounded-xl grid place-items-center font-black text-black shrink-0" style={{background:'linear-gradient(145deg,#2EE59D,#0B8F63)'}}>{(f.name||'A').charAt(0).toUpperCase()}</span>}<span className="truncate">{iconFile?iconFile.name:'Icon image (na hoy to letter logo banse)'}</span>
           <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" className="hidden" onChange={e=>setIconFile(e.target.files?.[0]||null)}/></label>
         <label className={fileBtn+' flex-1'}><LayoutGrid className="w-5 h-5 text-[#2EE59D] shrink-0"/>
           <span className="truncate">{shotFiles.length?`${shotFiles.length} screenshots`:'Screenshots'}</span>
