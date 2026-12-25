@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Home, Compass, Upload, User, ShieldCheck, Star, Download, Bookmark, Bug, X, Check, ChevronLeft, ChevronRight, Send, Sparkles, Youtube, Instagram, MessageCircle, ScanFace, Bell, Trash2, BadgeCheck, Zap, LayoutGrid, Menu, Settings, HelpCircle, Share2, TrendingUp, Clock, Trophy, Plus, Info, Globe, LogOut, Mail, Gamepad2, Music, Wrench, Brain, BookOpen, Users, Wallet, HeartPulse } from 'lucide-react';
 import { CATEGORIES, AppItem, Review, BugReport, fmtCount } from '../lib/data';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { inspectApk, highRiskLabel, ApkReport } from '../lib/apk';
 
 type View = 'home'|'apps'|'search'|'categories'|'menu'|'upload'|'profile'|'admin'|'detail'|'login'|'saved';
 const sb = supabase();
@@ -17,7 +18,10 @@ function mapApp(r:any):AppItem{ return {
   size:r.size||'', version:r.version||'1.0', packageName:r.package_name||undefined,
   updated:r.updated_at?new Date(r.updated_at).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'',
   createdAt:r.created_at, tags:r.tags||[], apkUrl:r.apk_url||undefined, apkPath:r.apk_path||undefined, ownerId:r.owner_id||undefined,
-  status:r.status, screenshots:(r.screenshots&&r.screenshots.length)?r.screenshots:['Preview'],
+  status:r.status, versionCode:r.version_code||undefined, minSdk:r.min_sdk||undefined,
+  permissions:r.permissions||[], highRisk:r.high_risk||[], apkSha256:r.apk_sha256||undefined,
+  certSha256:r.cert_sha256||undefined, scanStatus:r.scan_status||undefined, apkBucket:r.apk_bucket||'apks',
+  screenshots:(r.screenshots&&r.screenshots.length)?r.screenshots:['Preview'],
   screenshotUrls:r.screenshot_urls||[] }; }
 const mapReview=(r:any):Review=>({id:r.id,appId:r.app_id,user:r.user_name||'Guest',stars:r.stars,text:r.text,
   date:r.created_at?new Date(r.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}):''});
@@ -86,7 +90,7 @@ function LiveDownload({app,onDone}:{app:AppItem,onDone:()=>void}){
     (async()=>{ try{
       const m=app.apkUrl?.match(/\/storage\/v1\/object\/(?:public|sign)\/apks\/(.+)$/);
       const path=app.apkPath||(m?decodeURIComponent(m[1]):null);
-      if(sb&&path){ const {data,error}=await sb.storage.from('apks').createSignedUrl(path,300);
+      if(sb&&path){ const {data,error}=await sb.storage.from(app.apkBucket||'apks').createSignedUrl(path,300);
         if(error||!data?.signedUrl) throw error||new Error('no url');
         if(live){ setUrl(data.signedUrl); onDone(); } }
       else if(app.apkUrl){ if(live){ setUrl(app.apkUrl); onDone(); } }
@@ -575,7 +579,10 @@ function AdminView({apps,bugs,isAdmin,user,go,notify,setConfirm,onApprove,onReje
           <div className="flex-1 min-w-0"><p className="font-black truncate">{a.name}</p>
             <p className="text-white/45 text-xs truncate">{a.developer} · {a.category} · v{a.version} · {a.size}</p>
             <p className="text-white/65 text-sm mt-1 line-clamp-2">{a.tagline}</p>
-            {a.apkUrl&&<a href={a.apkUrl} target="_blank" rel="noreferrer" className="text-[#2EE59D] text-xs font-black">APK check karo ↗</a>}</div></div>
+            {a.apkUrl&&<a href={a.apkUrl} target="_blank" rel="noreferrer" className="text-[#2EE59D] text-xs font-black">APK check karo ↗</a>}
+            <p className="text-white/50 text-xs mt-2 break-words">{a.packageName||'package —'} · code {a.versionCode||'—'} · scan: <b className="text-[#FBBF24]">{a.scanStatus||'scan_unavailable (manual review)'}</b>{a.apkSha256?` · SHA ${a.apkSha256.slice(0,12)}…`:''}</p>
+            {a.highRisk&&a.highRisk.length>0&&<p className="text-[#FF8FA0] text-xs font-bold mt-1">High-risk: {a.highRisk.map(highRiskLabel).join(', ')}</p>}
+            {a.permissions&&a.permissions.length>0&&<p className="text-white/40 text-xs mt-1 break-words">{a.permissions.map(highRiskLabel).join(' · ')}</p>}</div></div>
         {isAdmin?<div className="flex gap-3 mt-4">
           <button onClick={()=>setConfirm({title:`${a.name} reject karvu?`,sub:'Developer ne fari upload karvu padshe.',label:'Reject',danger:true,fn:()=>onReject(a)})}
             className="flex-1 py-3 rounded-full glass font-bold spring-fast active:scale-95 flex items-center justify-center gap-2"><Trash2 className="w-4 h-4"/>Reject</button>
@@ -641,10 +648,12 @@ function Detail({app,reviews,bugs,more,saved,onSave,back,openApp,downloading,onD
     <p className="text-white/60 text-sm mt-1">Version {app.version} · Updated {app.updated||'—'}</p>
     <h3 className="font-black mt-5 mb-2">App Info</h3>
     <div className="glass rounded-[22px] divide-y divide-white/5">
-      {[['Version',app.version],['Size',app.size||'—'],['Category',app.category],['Updated',app.updated||'—'],['Downloads',app.downloads],['Package',app.packageName||'—'],['Developer',app.developer]].map(([k,v])=>
+      {[['Version',app.version+(app.versionCode?` (${app.versionCode})`:'')],['Size',app.size||'—'],['Category',app.category],['Updated',app.updated||'—'],['Downloads',app.downloads],['Package',app.packageName||'—'],['Developer',app.developer],['Android',app.minSdk?`Android ${app.minSdk>=29?'10':app.minSdk>=26?'8':app.minSdk>=24?'7':app.minSdk>=21?'5':'4'}+ (API ${app.minSdk})`:'—'],['Safety check',app.scanStatus==='clean_review_required'?'Scan thayu: koi threat nahi malyo':app.scanStatus?'Manual review thayu chhe (auto-scan nathi)':'Manual review'],['SHA-256',app.apkSha256?app.apkSha256.slice(0,16)+'…':'—']].map(([k,v])=>
         <div key={k} className="flex gap-3 px-4 py-3 text-sm"><span className="text-white/45 font-bold w-24 shrink-0">{k}</span><span className="font-semibold min-w-0 break-words">{v}</span></div>)}
     </div>
 
+{app.permissions&&app.permissions.length>0&&<><h3 className="font-black mt-5 mb-2">Permissions</h3>
+    <div className="flex flex-wrap gap-2">{app.permissions.map((x:string)=><span key={x} className={`text-xs font-bold px-3 py-1.5 rounded-full ${app.highRisk?.includes(x)?'bg-[#FF5D73]/20 text-[#FF8FA0]':'glass text-white/70'}`}>{highRiskLabel(x)}</span>)}</div></>}
     <div className="mt-7 text-center">
       <p className="font-black mb-3">Reaction aapo {reactionCount>0&&<span className="text-[#2EE59D]">· {reactionCount}</span>}</p>
       <ReactionDock onReact={(e:string)=>{onReact(e);notify(`${e} reaction moklai`)}}/>
@@ -698,6 +707,15 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
   const [iconFile,setIconFile]=useState<File|null>(null);
   const [shotFiles,setShotFiles]=useState<File[]>([]);
   const [progress,setProgress]=useState(-1); const [busy,setBusy]=useState(false);
+  const [apkInfo,setApkInfo]=useState<ApkReport|null>(null); const [apkErr,setApkErr]=useState('');
+  const [riskWhy,setRiskWhy]=useState('');
+  const pickApk=async(file:File|null)=>{ setApkFile(file); setApkInfo(null); setApkErr('');
+    if(!file) return;
+    try{ const r=await inspectApk(file);
+      if(r.debuggable){ setApkErr('Aa debug build chhe — signed release APK aapo'); return; }
+      setApkInfo(r);
+      setF(x=>({...x,packageName:r.packageName,version:r.versionName,size:(r.sizeBytes/1048576).toFixed(1)+' MB'}));
+    }catch(e:any){ setApkErr(e?.message||'APK check fail'); } };
   const set=(k:string,v:string)=>setF(x=>({...x,[k]:v}));
   const uploadTo=async(bucket:string,file:File)=>{
     const path=`${userId}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g,'_')}`;
@@ -710,25 +728,38 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
     if(sb&&!apkFile&&!f.apkUrl.trim()){notify('APK file ke download link aapo');return}
     if(apkFile&&apkFile.size>50*1048576){notify('APK 50 MB thi moto chhe (free limit)');return}
     if(apkFile&&!/\.apk$/i.test(apkFile.name)){notify('Fakt .apk file j chalshe');return}
+    if(apkFile&&!apkInfo){notify(apkErr||'APK check haji puru nathi thayu');return}
+    if(apkInfo&&apkInfo.highRisk.length&&riskWhy.trim().length<10){notify('High-risk permission mate karan lakho');return}
     const badImg=[iconFile,...shotFiles].filter(Boolean).find((x:any)=>!/\.(png|jpe?g|webp)$/i.test(x.name)||x.size>5*1048576);
     if(badImg){notify('Icon/screenshot fakt PNG/JPG/WebP, 5 MB sudhi');return}
     if(f.apkUrl.trim()&&!/^https:\/\//i.test(f.apkUrl.trim())){notify('Download link https:// thi sharu thavo joie');return}
     setBusy(true); setProgress(8);
     try{
       if(sb&&userId){
-        let apkUrl=f.apkUrl.trim(), apkPath='', iconUrl='', shotUrls:string[]=[];
-        if(apkFile){ const up=await uploadTo('apks',apkFile); apkPath=up.path; apkUrl=''; setProgress(45); }
+        let apkUrl=f.apkUrl.trim(), apkPath='', apkBucket='apks', iconUrl='', shotUrls:string[]=[];
+        if(apkFile){ try{ const up=await uploadTo('quarantine',apkFile); apkPath=up.path; apkBucket='quarantine'; }
+          catch{ const up=await uploadTo('apks',apkFile); apkPath=up.path; apkBucket='apks'; }
+          apkUrl=''; setProgress(45); }
         if(iconFile){ iconUrl=(await uploadTo('icons',iconFile)).publicUrl; setProgress(65); }
         for(const s of shotFiles.slice(0,6)) shotUrls.push((await uploadTo('screenshots',s)).publicUrl);
         setProgress(82);
         const size=f.size||(apkFile?(apkFile.size/1048576).toFixed(1)+' MB':'Web');
-        const {error}=await sb.from('apps').insert({
-          owner_id:userId,name:f.name.trim(),developer:f.developer.trim()||user||'Developer',
+        const base={owner_id:userId,name:f.name.trim(),developer:f.developer.trim()||user||'Developer',
           category:f.category,tagline:f.tagline.trim(),description:f.description.trim()||f.tagline.trim(),
           icon:f.icon||'📱',icon_url:iconUrl,color:'#2EE59D',version:f.version||'1.0',size,
           package_name:f.packageName.trim(),apk_url:apkUrl,apk_path:apkPath,tags:[f.category],status:'pending',
-          screenshots:['Preview'],screenshot_urls:shotUrls});
-        if(error) throw error;
+          screenshots:['Preview'],screenshot_urls:shotUrls};
+        const meta=apkInfo?{version_code:apkInfo.versionCode,min_sdk:apkInfo.minSdk,target_sdk:apkInfo.targetSdk,
+          permissions:apkInfo.permissions,high_risk:apkInfo.highRisk,risk_explanation:riskWhy.trim(),
+          apk_sha256:apkInfo.sha256,cert_sha256:apkInfo.certSha256,apk_size_bytes:apkInfo.sizeBytes,
+          apk_bucket:apkBucket,scan_status:'scan_unavailable'}:{apk_bucket:apkBucket,scan_status:'scan_unavailable'};
+        let {error}=await sb.from('apps').insert({...base,...meta});
+        if(error&&/column|schema cache/i.test(error.message)){
+          // Phase 2 SQL haji live nathi — juni rite pending ma moklo, admin ne khabar
+const retry=await sb.from('apps').insert(base);
+          if(retry.error) throw retry.error;
+          notify('Submit thayu — safety setup haji pending chhe, admin manual check karshe');
+        } else if(error) throw error;
         setProgress(100); onDone();
       }else{ notify('Pehla login karo'); goLogin(); }
     }catch(e:any){ notify('Upload fail: '+(e?.message||'unknown')); setProgress(-1); }
@@ -759,7 +790,17 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
       <input value={f.packageName} onChange={e=>set('packageName',e.target.value)} placeholder="Package name (com.example.app)" className={input}/>
       <label className={fileBtn}><Upload className="w-5 h-5 text-[#2EE59D] shrink-0"/>
         <span className="truncate">{apkFile?apkFile.name:'APK file pasand karo'}</span>
-        <input type="file" accept=".apk,application/vnd.android.package-archive" className="hidden" onChange={e=>setApkFile(e.target.files?.[0]||null)}/></label>
+        <input type="file" accept=".apk,application/vnd.android.package-archive" className="hidden" onChange={e=>pickApk(e.target.files?.[0]||null)}/></label>
+{apkErr&&<p className="text-[#FF8FA0] text-sm font-bold glass rounded-2xl px-4 py-3">⚠ {apkErr}</p>}
+      {apkInfo&&<div className="glass rounded-[22px] p-4 text-sm space-y-1">
+        <p className="font-black text-[#2EE59D]">✓ APK check thayu</p>
+        <p className="text-white/65 break-words">{apkInfo.packageName} · v{apkInfo.versionName} ({apkInfo.versionCode}) · Android API {apkInfo.minSdk}+</p>
+        <p className="text-white/45 text-xs break-all">SHA-256 {apkInfo.sha256.slice(0,24)}… · Signature {apkInfo.signatureV2?'v2 ✓':'v1'}</p>
+        <p className="text-white/55 text-xs">{apkInfo.permissions.length} permissions{apkInfo.highRisk.length?` · high-risk: ${apkInfo.highRisk.map(highRiskLabel).join(', ')}`:''}</p>
+        <p className="text-[#FBBF24] text-xs font-bold">Auto malware-scan nathi — admin manual review karshe.</p>
+      </div>}
+      {apkInfo&&apkInfo.highRisk.length>0&&<textarea value={riskWhy} onChange={e=>setRiskWhy(e.target.value)} rows={2}
+        placeholder="High-risk permission kem joie chhe? (jaruri)" className={input}/>}
       <div className="flex gap-3">
         <label className={fileBtn+' flex-1'}><Sparkles className="w-5 h-5 text-[#2EE59D] shrink-0"/>
           <span className="truncate">{iconFile?iconFile.name:'Icon image'}</span>
