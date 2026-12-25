@@ -1,7 +1,9 @@
 -- Community App Store (AMITKODE) — Supabase schema
 -- Run this ONCE in Supabase Dashboard > SQL Editor > New query > Run.
 -- Project: community-app-store (ref luvjvhemkzbqyrpjkqpa, Mumbai)
--- Free tier only. Safe to re-run (idempotent where practical).
+-- Free tier only. FRESH INSTALL: run this file, THEN run
+-- supabase/migrations/20261225_phase1_security.sql (security hardening).
+-- Existing project: run ONLY the migration file.
 
 create extension if not exists pgcrypto;
 

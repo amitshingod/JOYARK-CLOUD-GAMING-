@@ -1,16 +1,12 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Home, Compass, Upload, User, ShieldCheck, Star, Download, Bookmark, Bug, X, Check, ChevronLeft, ChevronRight, Send, Sparkles, Youtube, Instagram, MessageCircle, ScanFace, Bell, Trash2, BadgeCheck, Zap, LayoutGrid, Menu, Settings, HelpCircle, Share2, TrendingUp, Clock, Trophy, Plus, Info, Globe, LogOut, Mail, Gamepad2, Music, Wrench, Brain, BookOpen, Users, Wallet, HeartPulse } from 'lucide-react';
-import { SEED_APPS, SEED_REVIEWS, SEED_BUGS, CATEGORIES, AppItem, Review, BugReport, fmtCount } from '../lib/data';
+import { CATEGORIES, AppItem, Review, BugReport, fmtCount } from '../lib/data';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 type View = 'home'|'apps'|'search'|'categories'|'menu'|'upload'|'profile'|'admin'|'detail'|'login'|'saved';
 const sb = supabase();
 const isUuid = (s:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s);
-const store = {
-  get<T>(k:string, d:T):T { try{ const v=localStorage.getItem('cas-'+k); return v?JSON.parse(v):d }catch{ return d } },
-  set(k:string,v:any){ try{localStorage.setItem('cas-'+k,JSON.stringify(v))}catch{} }
-};
 const CAT_ICONS:Record<string,any> = { All:LayoutGrid, Music, Games:Gamepad2, Tools:Wrench, AI:Brain, Education:BookOpen, Social:Users, Finance:Wallet, Health:HeartPulse };
 
 function mapApp(r:any):AppItem{ return {
@@ -20,7 +16,7 @@ function mapApp(r:any):AppItem{ return {
   ratings:r.ratings_count||0, downloads:fmtCount(r.downloads_count), downloadsCount:r.downloads_count||0,
   size:r.size||'', version:r.version||'1.0', packageName:r.package_name||undefined,
   updated:r.updated_at?new Date(r.updated_at).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'',
-  createdAt:r.created_at, tags:r.tags||[], apkUrl:r.apk_url||undefined, ownerId:r.owner_id||undefined,
+  createdAt:r.created_at, tags:r.tags||[], apkUrl:r.apk_url||undefined, apkPath:r.apk_path||undefined, ownerId:r.owner_id||undefined,
   status:r.status, screenshots:(r.screenshots&&r.screenshots.length)?r.screenshots:['Preview'],
   screenshotUrls:r.screenshot_urls||[] }; }
 const mapReview=(r:any):Review=>({id:r.id,appId:r.app_id,user:r.user_name||'Guest',stars:r.stars,text:r.text,
@@ -82,26 +78,30 @@ function ReactionDock({onReact}:{onReact:(e:string)=>void}){
     </div></div>;
 }
 
-/* ---------- 7. Live Download (real file, progress is UI only) ---------- */
+/* ---------- 7. Live Download (real signed link, no fake progress) ---------- */
 function LiveDownload({app,onDone}:{app:AppItem,onDone:()=>void}){
-  const [p,setP]=useState(0);
-  useEffect(()=>{ if(p>=100){const t=setTimeout(onDone,600);return ()=>clearTimeout(t)}
-    const t=setTimeout(()=>setP(v=>Math.min(100,v+Math.random()*16+6)),150); return ()=>clearTimeout(t)},[p]);
-  const done=p>=100;
+  const [url,setUrl]=useState<string|null>(null);
+  const [err,setErr]=useState(false);
+  useEffect(()=>{ let live=true;
+    (async()=>{ try{
+      const m=app.apkUrl?.match(/\/storage\/v1\/object\/(?:public|sign)\/apks\/(.+)$/);
+      const path=app.apkPath||(m?decodeURIComponent(m[1]):null);
+      if(sb&&path){ const {data,error}=await sb.storage.from('apks').createSignedUrl(path,300);
+        if(error||!data?.signedUrl) throw error||new Error('no url');
+        if(live){ setUrl(data.signedUrl); onDone(); } }
+      else if(app.apkUrl){ if(live){ setUrl(app.apkUrl); onDone(); } }
+      else if(live) setErr(true);
+    }catch{ if(live) setErr(true); } })();
+    return ()=>{live=false}; },[app.id]);
   return <div className="glass rounded-[28px] p-5 rise">
     <div className="flex items-center gap-4">
       <AppIcon app={app} size={56}/>
       <div className="flex-1 min-w-0"><p className="font-black truncate">{app.name}</p>
-        <p className="text-white/50 text-xs">{done?`Ready · ${app.size} · v${app.version}`:'Download link taiyaar thay chhe…'}</p></div>
-      <span className={`font-black text-xl shrink-0 spring ${done?'text-[#2EE59D]':''}`}>{done?<Check className="w-7 h-7"/>:`${Math.floor(p)}%`}</span>
+        <p className="text-white/50 text-xs">{err?'Download link nahi malyo — fari try karo':url?`Ready · ${app.size} · v${app.version} · link 5 minute valid`:'Secure download link banavu chhu…'}</p></div>
+      <span className={`font-black text-xl shrink-0 spring ${url?'text-[#2EE59D]':''}`}>{url?<Check className="w-7 h-7"/>:<Download className="w-6 h-6 text-white/50"/>}</span>
     </div>
-    <div className="mt-4 h-3.5 rounded-full bg-white/10 overflow-hidden">
-      <div className="h-full rounded-full spring" style={{width:p+'%',background:'linear-gradient(90deg,#1DB87A,#2EE59D,#7CFFC4)',boxShadow:'0 0 18px rgba(46,229,157,.8)'}}/>
-    </div>
-    {done&&app.apkUrl&&<a href={app.apkUrl} onClick={async e=>{ const m=app.apkUrl!.match(/\/storage\/v1\/object\/(?:public|sign)\/(apks|icons|screenshots)\/(.+)$/);
-        if(sb&&m){ e.preventDefault(); const {data}=await sb.storage.from(m[1]).createSignedUrl(decodeURIComponent(m[2]),3600);
-          window.open(data?.signedUrl||app.apkUrl,'_blank'); } }} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-2 bg-[#2EE59D] text-black font-black py-3.5 rounded-full spring-fast active:scale-95 pop"><Download className="w-5 h-5"/> Open / Install</a>}
-    {done&&!app.apkUrl&&<p className="mt-3 text-white/50 text-sm">Aa app nu download link haji mukayu nathi.</p>}
+    {url&&<a href={url} target="_blank" rel="noreferrer" className="mt-4 flex items-center justify-center gap-2 bg-[#2EE59D] text-black font-black py-3.5 rounded-full spring-fast active:scale-95 pop"><Download className="w-5 h-5"/> Open / Install</a>}
+    {err&&<p className="mt-3 text-white/50 text-sm">Aa app nu download haji taiyaar nathi.</p>}
   </div>;
 }
 
@@ -137,22 +137,22 @@ function DynamicIsland({msg}:{msg:string|null}){
 }
 
 /* ---------- 2. OTP Fusion + 4. Face ID + Google ---------- */
-function LoginScreen({notify,onDemoLogin}:{notify:(m:string)=>void,onDemoLogin:(n:string)=>void}){
+function LoginScreen({notify}:{notify:(m:string)=>void}){
   const [mode,setMode]=useState<'google'|'otp'>('google');
   const [scan,setScan]=useState<'idle'|'scanning'|'done'>('idle');
   const [email,setEmail]=useState(''); const [sent,setSent]=useState(false);
   const [otp,setOtp]=useState<string[]>(['','','','','','']); const [fused,setFused]=useState(false);
   const [busy,setBusy]=useState(false);
   const google=async()=>{ setScan('scanning');
-    if(!sb){ setTimeout(()=>{setScan('done');setTimeout(()=>onDemoLogin('Amit'),600)},1200); return; }
+    if(!sb){ setScan('idle'); notify('Store haji configure nathi thayo'); return; }
     const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}});
     if(error){ setScan('idle'); notify('Google login haji chalu nathi — Email OTP vapro 📩'); setMode('otp'); } };
   const sendOtp=async()=>{ if(!email.includes('@')){notify('Sacho email nakho');return}
-    if(!sb){ setSent(true); notify('Demo mode — koi pan 6 ank nakho'); return; }
+    if(!sb){ notify('Store haji configure nathi thayo'); return; }
     setBusy(true); const {error}=await sb.auth.signInWithOtp({email}); setBusy(false);
     if(error) notify(error.message); else { setSent(true); notify('OTP email par moklyo 📩'); } };
   const verify=async(code:string)=>{ setFused(true);
-    if(!sb){ setTimeout(()=>onDemoLogin(email.split('@')[0]||'Amit'),700); return; }
+    if(!sb){ setFused(false); notify('Store haji configure nathi thayo'); return; }
     const {error}=await sb.auth.verifyOtp({email,token:code,type:'email'});
     if(error){ setFused(false); notify('OTP khoto chhe, fari try karo'); } };
   const setDigit=(i:number,v:string)=>{const d=v.replace(/\D/g,'').slice(-1);const next=[...otp];next[i]=d;setOtp(next);
@@ -162,7 +162,7 @@ function LoginScreen({notify,onDemoLogin}:{notify:(m:string)=>void,onDemoLogin:(
     <div className="text-center">
       <img src="/logo.jpg" className="w-20 h-20 rounded-[24px] mx-auto glow" alt="AMITKODE"/>
       <h2 className="font-black text-2xl mt-4">Welcome</h2>
-      <p className="text-white/50 text-sm">{sb?'Google ke email OTP thi login karo':'Supabase key pending — demo login'}</p>
+      <p className="text-white/50 text-sm">{sb?'Google ke email OTP thi login karo':'Store haji configure nathi thayo'}</p>
     </div>
     <div className="mt-6"><LiquidTabs items={['Google','Email OTP']} active={mode==='google'?'Google':'Email OTP'} setActive={s=>setMode(s==='Google'?'google':'otp')}/></div>
     {mode==='google'?<div className="mt-8 text-center">
@@ -240,9 +240,9 @@ function Rail({title,icon:Icon,apps,onOpen,onSeeAll}:{title:string,icon:any,apps
 
 export default function Page(){
   const [view,setView]=useState<View>('home');
-  const [apps,setApps]=useState<AppItem[]>(sb?[]:SEED_APPS);
-  const [reviews,setReviews]=useState<Review[]>(sb?[]:SEED_REVIEWS);
-  const [bugs,setBugs]=useState<BugReport[]>(sb?[]:SEED_BUGS);
+  const [apps,setApps]=useState<AppItem[]>([]);
+  const [reviews,setReviews]=useState<Review[]>([]);
+  const [bugs,setBugs]=useState<BugReport[]>([]);
   const [saved,setSaved]=useState<string[]>([]);
   const [user,setUser]=useState<string|null>(null);
   const [userId,setUserId]=useState<string|null>(null);
@@ -253,7 +253,7 @@ export default function Page(){
   const [confirm,setConfirm]=useState<null|{title:string,sub:string,label:string,danger?:boolean,fn:()=>void}>(null);
   const [downloading,setDownloading]=useState<AppItem|null>(null);
   const [loading,setLoading]=useState(true);
-  const [authChecked,setAuthChecked]=useState(!sb);
+  const [authChecked,setAuthChecked]=useState(false);
   const [loadError,setLoadError]=useState(false);
   const [reactions,setReactions]=useState<Record<string,number>>({});
   const islandTimer=useRef<any>(null);
@@ -277,9 +277,7 @@ export default function Page(){
   },[]);
 
   useEffect(()=>{
-    if(!sb){ setApps(store.get('apps',SEED_APPS)); setReviews(store.get('reviews',SEED_REVIEWS));
-      setBugs(store.get('bugs',SEED_BUGS)); setSaved(store.get('saved',[])); setUser(store.get('user',null));
-      const t=setTimeout(()=>setLoading(false),700); return ()=>clearTimeout(t); }
+    if(!sb){ setAuthChecked(true); setLoading(false); return; }
     loadRemote();
     const applySession=async(session:any)=>{
       const u=session?.user;
@@ -303,10 +301,6 @@ export default function Page(){
     return ()=>{ sub.subscription.unsubscribe(); sb.removeChannel(ch); };
   },[loadRemote]);
 
-  useEffect(()=>{ if(!sb) store.set('apps',apps) },[apps]);
-  useEffect(()=>{ if(!sb) store.set('reviews',reviews) },[reviews]);
-  useEffect(()=>{ if(!sb) store.set('bugs',bugs) },[bugs]);
-  useEffect(()=>{ if(!sb) store.set('saved',saved) },[saved]);
 
   const approved=useMemo(()=>apps.filter(a=>a.status==='approved'),[apps]);
   const match=(a:AppItem)=>(cat==='All'||a.category===cat)&&(a.name+a.developer+a.tagline+a.category+a.tags.join(' ')).toLowerCase().includes(query.toLowerCase());
@@ -335,7 +329,7 @@ export default function Page(){
     if(sb&&isUuid(a.id)){ const {data}=await sb.rpc('increment_download',{p_app_id:a.id});
       if(typeof data==='number') setApps(xs=>xs.map(x=>x.id===a.id?{...x,downloadsCount:data,downloads:fmtCount(data)}:x)); }
   };
-  const logout=async()=>{ if(sb) await sb.auth.signOut(); setUser(null); setUserId(null); setIsAdmin(false); store.set('user',null); notify('Logout thai gayu'); go('home'); };
+  const logout=async()=>{ if(sb) await sb.auth.signOut(); setUser(null); setUserId(null); setIsAdmin(false); notify('Logout thai gayu'); go('home'); };
 
   useEffect(()=>{ if(!user||!apps.length||current) return;
     const id=new URLSearchParams(window.location.search).get('app');
@@ -355,7 +349,7 @@ export default function Page(){
         <img src="/logo.jpg" className="w-10 h-10 rounded-2xl glow shrink-0" alt="AMITKODE"/>
         <div className="flex-1 min-w-0">
           <h1 className="font-black text-[13px] leading-tight tracking-tight">COMMUNITY<br/><span className="text-[#2EE59D]">APP STORE</span></h1>
-          <p className="text-white/45 text-[10px] font-semibold truncate">by AMITKODE · {sb?'Live · Supabase':'Demo'}</p>
+          <p className="text-white/45 text-[10px] font-semibold truncate">by AMITKODE · {sb?'Live · Supabase':'Not configured'}</p>
         </div>
         {user&&<><button aria-label="publish" onClick={()=>go('upload')} className="w-10 h-10 shrink-0 rounded-full bg-[#2EE59D] text-black grid place-items-center spring-fast active:scale-90"><Plus className="w-5 h-5"/></button>
         <button aria-label="notifications" onClick={()=>notify(apps.some(a=>a.status==='pending')?'Navi app approval ma chhe':'Badhu up to date chhe ✓')} className="glass w-10 h-10 shrink-0 rounded-full grid place-items-center spring-fast active:scale-90 relative">
@@ -367,14 +361,14 @@ export default function Page(){
                :<span className="px-3.5 py-2.5 rounded-full bg-[#2EE59D] text-black font-black text-sm">Login</span>}
         </button>
       </div>
-      {!isSupabaseConfigured&&<div className="mt-3 rounded-2xl px-4 py-2.5 text-[12px] font-bold bg-[#FBBF24]/15 border border-[#FBBF24]/40 text-[#FDE68A]">
-        ⚠️ Supabase key haji mukyo nathi — atyare demo data chhe. Key mukta j badhu real thai jashe.
+      {!isSupabaseConfigured&&<div className="mt-3 rounded-2xl px-4 py-2.5 text-[12px] font-bold bg-[#FF5D73]/15 border border-[#FF5D73]/40 text-[#FDA4AF]">
+        ⚠️ Store haji configure nathi thayo — thodi vaar pachhi try karo.
       </div>}
     </header>
 
     {!authChecked&&<div className="pt-20 text-center rise"><div className="skeleton w-20 h-20 rounded-[24px] mx-auto"/><p className="font-black mt-4">Loading…</p></div>}
     {authChecked&&!user&&view!=='login'&&<GuestGate goLogin={()=>go('login')}/>}
-    {view==='login'&&<LoginScreen notify={notify} onDemoLogin={n=>{setUser(n);store.set('user',n);notify(`Welcome, ${n} ⚡`);go('home')}}/>}
+    {view==='login'&&<LoginScreen notify={notify}/>}
 
     {user&&view==='home'&&<>
       {loadError&&<div className="rounded-2xl px-4 py-3 mb-4 text-sm font-bold bg-[#FF5D73]/15 border border-[#FF5D73]/40 text-[#FDA4AF] flex items-center gap-3">
@@ -452,16 +446,16 @@ export default function Page(){
         if(sb&&isUuid(current.id)){ if(!userId){notify('Review mate login karo');go('login');return;}
           const {error}=await sb.from('reviews').upsert({app_id:current.id,user_id:userId,user_name:user||'User',stars,text},{onConflict:'app_id,user_id'});
           if(error){notify(error.message);return;} loadRemote(); }
-        else setReviews(r=>[{id:'r'+Date.now(),appId:current.id,user:user||'Guest',stars,text,date:'Aaje'},...r]);
+        else { notify('Review nahi mukayo — login check karo'); return; }
         notify('Review mukai gayo ⭐');}}
       addBug={async(title:string,detail:string,severity:string)=>{
         if(sb&&isUuid(current.id)){ const {error}=await sb.from('bug_reports').insert({app_id:current.id,user_id:userId,title,detail,severity});
           if(error){notify(error.message);return;} loadRemote(); }
-        else setBugs(b=>[{id:'b'+Date.now(),appId:current.id,title,detail,severity,status:'Open',date:'Aaje'},...b]);
+        else { notify('Bug report nahi moklayo — login check karo'); return; }
         notify('Bug report moklai gayo 🐛');}}/>}
 
     {user&&view==='upload'&&<UploadForm user={user} userId={userId} goLogin={()=>go('login')} notify={notify}
-      onDone={async(a:AppItem)=>{ if(sb) await loadRemote(); else setApps(x=>[a,...x]);
+      onDone={async()=>{ await loadRemote();
         notify('App admin approval ma gayo ✓'); go('profile'); }}/>}
 
     {user&&(view==='profile'||view==='saved')&&<div className="pt-4 rise">
@@ -496,11 +490,11 @@ export default function Page(){
     {user&&view==='admin'&&<AdminView apps={apps} bugs={bugs} isAdmin={isAdmin} user={user} go={go} notify={notify} setConfirm={setConfirm}
       onApprove={async(a:AppItem)=>{ if(sb&&isUuid(a.id)){ const {error}=await sb.from('apps').update({status:'approved'}).eq('id',a.id);
           if(error){notify('Approve fail: '+error.message);return;} loadRemote(); }
-        else setApps(x=>x.map(y=>y.id===a.id?{...y,status:'approved'}:y));
+        else { notify('Approve nahi thayu — admin login check karo'); return; }
         notify(`${a.name} live thai gayu 🎉`); }}
       onReject={async(a:AppItem)=>{ if(sb&&isUuid(a.id)){ const {error}=await sb.from('apps').update({status:'rejected'}).eq('id',a.id);
           if(error){notify('Reject fail: '+error.message);return;} loadRemote(); }
-        else setApps(x=>x.filter(y=>y.id!==a.id));
+        else { notify('Reject nahi thayu — admin login check karo'); return; }
         notify('App reject thayo'); }}/>}
 
     <footer className="mt-14 glass rounded-[28px] p-5 text-center">
@@ -511,7 +505,7 @@ export default function Page(){
         <a href="https://www.instagram.com/amit.shingad?evlk=MXZjd3JwMjc3MmZqbw==" target="_blank" rel="noreferrer" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><Instagram className="w-4 h-4 text-[#F472B6]"/>Instagram</a>
         <a href="https://t.me/ai_to_make_master" target="_blank" rel="noreferrer" className="glass px-4 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 spring-fast active:scale-90"><MessageCircle className="w-4 h-4 text-[#38BDF8]"/>Telegram</a>
       </div>
-      <p className="text-white/30 text-[11px] mt-4">Community App Store · {sb?'Real data · Supabase':'Demo data · Supabase key pending'} · Badha apps free</p>
+      <p className="text-white/30 text-[11px] mt-4">Community App Store · {sb?'Real data · Supabase':'Not configured'} · Badha apps free</p>
     </footer>
 
     {user&&<nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-strong rounded-full p-1.5 flex gap-0.5 max-w-[96vw]" style={{boxShadow:'0 22px 50px rgba(0,0,0,.65)'}}>
@@ -554,7 +548,7 @@ function MenuView({user,isAdmin,savedCount,pending,go,notify,onLogout}:any){
       <MenuRow icon={User} label={user||'Login karo'} sub={user?'Developer Dashboard':'Google / Email OTP'} onClick={()=>go(user?'profile':'login')}/>
       <MenuRow icon={Upload} label="Submit New App" sub="Tamaro app publish karo" onClick={()=>go('upload')}/>
       <MenuRow icon={Bookmark} label="Saved Apps" sub={`${savedCount} saved`} onClick={()=>go('saved')}/>
-      <MenuRow icon={ShieldCheck} label="Admin Approval" sub={isAdmin?'Tame admin chho':'Review queue'} badge={pending?String(pending):undefined} onClick={()=>go('admin')}/>
+      {isAdmin&&<MenuRow icon={ShieldCheck} label="Admin Approval" sub="Tame admin chho" badge={pending?String(pending):undefined} onClick={()=>go('admin')}/>}
       <MenuRow icon={Download} label="How to Download" sub="APK install karva na 3 step" onClick={()=>setShowHow(s=>!s)}/>
       {showHow&&<div className="glass rounded-[22px] p-5 rise space-y-2 text-sm text-white/75">
         <p><b className="text-[#2EE59D]">1.</b> App kholo ane <b>Download</b> dabavo</p>
@@ -573,7 +567,7 @@ function AdminView({apps,bugs,isAdmin,user,go,notify,setConfirm,onApprove,onReje
   const pending=apps.filter((a:AppItem)=>a.status==='pending');
   return <div className="pt-2 rise">
     <h2 className="font-black text-xl flex items-center gap-2"><ShieldCheck className="text-[#2EE59D] shrink-0"/> Admin Approval Queue</h2>
-    <p className="text-white/45 text-sm mt-1">{sb?(isAdmin?'Navi apps check kari ne approve karo.':'Fakt admin j approve kari shake. Pehla login karo, pachhi Amit ne admin banavvu padshe (schema.sql chhelle line).'):'Demo admin — Supabase key pachhi real admin login thi j chalshe.'}</p>
+    <p className="text-white/45 text-sm mt-1">{isAdmin?'Navi apps check kari ne approve karo.':'Fakt admin j approve kari shake chhe.'}</p>
     {!user&&sb&&<button onClick={()=>go('login')} className="mt-4 bg-[#2EE59D] text-black font-black px-6 py-3 rounded-full spring-fast active:scale-95">Login</button>}
     <div className="space-y-3 mt-5">
       {pending.map((a:AppItem)=><div key={a.id} className="glass rounded-[26px] p-4 rise">
@@ -582,7 +576,7 @@ function AdminView({apps,bugs,isAdmin,user,go,notify,setConfirm,onApprove,onReje
             <p className="text-white/45 text-xs truncate">{a.developer} · {a.category} · v{a.version} · {a.size}</p>
             <p className="text-white/65 text-sm mt-1 line-clamp-2">{a.tagline}</p>
             {a.apkUrl&&<a href={a.apkUrl} target="_blank" rel="noreferrer" className="text-[#2EE59D] text-xs font-black">APK check karo ↗</a>}</div></div>
-        {(!sb||isAdmin)?<div className="flex gap-3 mt-4">
+        {isAdmin?<div className="flex gap-3 mt-4">
           <button onClick={()=>setConfirm({title:`${a.name} reject karvu?`,sub:'Developer ne fari upload karvu padshe.',label:'Reject',danger:true,fn:()=>onReject(a)})}
             className="flex-1 py-3 rounded-full glass font-bold spring-fast active:scale-95 flex items-center justify-center gap-2"><Trash2 className="w-4 h-4"/>Reject</button>
           <button onClick={()=>onApprove(a)}
@@ -709,39 +703,34 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
     const path=`${userId}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g,'_')}`;
     const {error}=await sb!.storage.from(bucket).upload(path,file,{upsert:false});
     if(error) throw error;
-    return sb!.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+    return {path, publicUrl:sb!.storage.from(bucket).getPublicUrl(path).data.publicUrl};
   };
   const submit=async()=>{
     if(!f.name.trim()||!f.tagline.trim()){notify('Naam ane tagline jaruri chhe');return}
     if(sb&&!apkFile&&!f.apkUrl.trim()){notify('APK file ke download link aapo');return}
     if(apkFile&&apkFile.size>50*1048576){notify('APK 50 MB thi moto chhe (free limit)');return}
     if(apkFile&&!/\.apk$/i.test(apkFile.name)){notify('Fakt .apk file j chalshe');return}
+    const badImg=[iconFile,...shotFiles].filter(Boolean).find((x:any)=>!/\.(png|jpe?g|webp)$/i.test(x.name)||x.size>5*1048576);
+    if(badImg){notify('Icon/screenshot fakt PNG/JPG/WebP, 5 MB sudhi');return}
     if(f.apkUrl.trim()&&!/^https:\/\//i.test(f.apkUrl.trim())){notify('Download link https:// thi sharu thavo joie');return}
     setBusy(true); setProgress(8);
     try{
       if(sb&&userId){
-        let apkUrl=f.apkUrl.trim(), iconUrl='', shotUrls:string[]=[];
-        if(apkFile){ apkUrl=await uploadTo('apks',apkFile); setProgress(45); }
-        if(iconFile){ iconUrl=await uploadTo('icons',iconFile); setProgress(65); }
-        for(const s of shotFiles.slice(0,6)) shotUrls.push(await uploadTo('screenshots',s));
+        let apkUrl=f.apkUrl.trim(), apkPath='', iconUrl='', shotUrls:string[]=[];
+        if(apkFile){ const up=await uploadTo('apks',apkFile); apkPath=up.path; apkUrl=''; setProgress(45); }
+        if(iconFile){ iconUrl=(await uploadTo('icons',iconFile)).publicUrl; setProgress(65); }
+        for(const s of shotFiles.slice(0,6)) shotUrls.push((await uploadTo('screenshots',s)).publicUrl);
         setProgress(82);
         const size=f.size||(apkFile?(apkFile.size/1048576).toFixed(1)+' MB':'Web');
         const {error}=await sb.from('apps').insert({
           owner_id:userId,name:f.name.trim(),developer:f.developer.trim()||user||'Developer',
           category:f.category,tagline:f.tagline.trim(),description:f.description.trim()||f.tagline.trim(),
           icon:f.icon||'📱',icon_url:iconUrl,color:'#2EE59D',version:f.version||'1.0',size,
-          package_name:f.packageName.trim(),apk_url:apkUrl,tags:[f.category],status:'pending',
+          package_name:f.packageName.trim(),apk_url:apkUrl,apk_path:apkPath,tags:[f.category],status:'pending',
           screenshots:['Preview'],screenshot_urls:shotUrls});
         if(error) throw error;
-        setProgress(100); onDone(null);
-      }else{
-        const iv=setInterval(()=>setProgress(p=>{ if(p>=100){clearInterval(iv);
-          onDone({id:'app-'+Date.now(),name:f.name.trim(),developer:f.developer.trim()||user||'Guest Dev',category:f.category,
-            tagline:f.tagline.trim(),description:f.description.trim()||f.tagline.trim(),icon:f.icon||'📱',color:'#2EE59D',
-            rating:0,ratings:0,downloads:'0',downloadsCount:0,size:f.size||'5 MB',version:f.version,updated:'Aaje',
-            tags:[f.category],apkUrl:f.apkUrl||undefined,status:'pending',screenshots:['Preview']});
-          return 100} return p+18 }),200);
-      }
+        setProgress(100); onDone();
+      }else{ notify('Pehla login karo'); goLogin(); }
     }catch(e:any){ notify('Upload fail: '+(e?.message||'unknown')); setProgress(-1); }
     setBusy(false);
   };
@@ -774,10 +763,10 @@ function UploadForm({user,userId,goLogin,notify,onDone}:any){
       <div className="flex gap-3">
         <label className={fileBtn+' flex-1'}><Sparkles className="w-5 h-5 text-[#2EE59D] shrink-0"/>
           <span className="truncate">{iconFile?iconFile.name:'Icon image'}</span>
-          <input type="file" accept="image/*" className="hidden" onChange={e=>setIconFile(e.target.files?.[0]||null)}/></label>
+          <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" className="hidden" onChange={e=>setIconFile(e.target.files?.[0]||null)}/></label>
         <label className={fileBtn+' flex-1'}><LayoutGrid className="w-5 h-5 text-[#2EE59D] shrink-0"/>
           <span className="truncate">{shotFiles.length?`${shotFiles.length} screenshots`:'Screenshots'}</span>
-          <input type="file" accept="image/*" multiple className="hidden" onChange={e=>setShotFiles(Array.from(e.target.files||[]))}/></label>
+          <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" multiple className="hidden" onChange={e=>setShotFiles(Array.from(e.target.files||[]))}/></label>
       </div>
       <input value={f.apkUrl} onChange={e=>set('apkUrl',e.target.value)} placeholder="Ke APK / download link (https://…)" className={input}/>
       {progress>=0&&<div className="glass rounded-[24px] p-4 rise">
