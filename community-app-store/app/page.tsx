@@ -928,6 +928,11 @@ const retry=await sb.from('apps').insert(base);
   return <div className="pt-2 rise max-w-lg mx-auto">
     <h2 className="font-black text-xl">Submit New App 🚀</h2>
     <p className="text-white/45 text-sm mt-1">Manual review pachhi publish thashe, Play Store ni jem — mota bhaage 24 kalaak ma.</p>
+    <a href="/apk-publisher" className="mt-4 glass rounded-[22px] p-4 flex items-center gap-3 spring-fast active:scale-[.98]">
+      <span className="w-11 h-11 rounded-2xl bg-[#2EE59D] grid place-items-center shrink-0 font-black text-black text-lg">⬆</span>
+      <span className="min-w-0"><span className="block font-black text-sm">APK → GitHub Publisher</span>
+      <span className="block text-white/45 text-xs">APK nakho, GitHub direct link automatic, store ma pending. Verified Developer mate.</span></span>
+    </a>
     <div className="space-y-3 mt-5">
       <input value={f.developer} onChange={e=>set('developer',e.target.value)} placeholder={`Developer naam (${user})`} className={input}/>
       <div className="flex gap-3">
